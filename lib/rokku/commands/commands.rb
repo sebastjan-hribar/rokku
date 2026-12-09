@@ -1,30 +1,34 @@
-require 'optparse'
-require 'fileutils'
+# frozen_string_literal: true
+
+require "optparse"
+require "fileutils"
 
 module Commands
-  def self.run
+  def self.run(argv = ARGV)
     options = {}
     optparse = OptionParser.new do |opts|
-      opts.banner = "\nHanami 2.x authorization policy generator
-    
-      Usage:
-        rokku -p tasks -a myapp          # Main app: app/policies/tasks_policy.rb
-        rokku -p tasks -s admin          # Slice: slices/admin/policies/tasks_policy.rb
-      Flags:
-      \n"
+      opts.banner = <<~BANNER
+
+        Hanami 2.x / 3.x authorization policy generator
+
+          Usage:
+            rokku -p tasks -a myapp          # Main app: app/policies/tasks_policy.rb   (Myapp::Policies::TasksPolicy)
+            rokku -p tasks -s admin          # Slice: slices/admin/policies/tasks_policy.rb (Admin::Policies::TasksPolicy)
+          Flags:
+      BANNER
 
       opts.on("-p", "--policy POLICY", "Specify a policy name (e.g., tasks, users, posts) - REQUIRED.") do |policy|
-          options[:policy] = policy
+        options[:policy] = policy
       end
-        
+
       opts.on("-a", "--app APP", "Specify the main app name (e.g., myapp, mytasks) - used for main app policies.") do |app|
         options[:app] = app
       end
-      
+
       opts.on("-s", "--slice SLICE", "Specify a slice name (e.g., admin, api) - used for slice policies.") do |slice|
         options[:slice] = slice
       end
-      
+
       opts.on("-h", "--help", "Display help.") do
         puts opts
         exit
@@ -32,68 +36,64 @@ module Commands
     end
 
     begin
-      optparse.parse!
-
-      if options.empty?
-        puts "Error: no options prodived."
-        puts optparse
-        exit 1
-      end
-
-      unless options[:policy]
-        puts "Error: Policy name is required (-p or --policy)."
-        puts optparse
-        exit 1
-      end
-
-      if options[:app] && options[:slice]
-        puts "Error: Cannot specify both --app and --slice."
-        puts "Use --app for main app policies, --slice for slice policies."
-        puts optparse
-        exit 1
-      end
-
-      unless options[:app] || options[:slice]
-        puts "Error: Must specify either --app or --slice."
-        puts "Use --app for main app policies, --slice for slice policies."
-        puts optparse
-        exit 1
-      end
-
+      optparse.parse!(argv)
     rescue OptionParser::InvalidOption, OptionParser::MissingArgument => e
-      puts "Error: #{e.message}"
-      puts optparse
-      exit 1
+      abort_with(optparse: optparse, message: e.message)
+    end
+
+    abort_with(optparse: optparse, message: "No options provided.") if options.empty?
+    abort_with(optparse: optparse, message: "Policy name is required (-p or --policy).") unless options[:policy]
+    if options[:app] && options[:slice]
+      abort_with(optparse: optparse, message: "Cannot specify both --app and --slice.\nUse --app for main app policies, --slice for slice policies.")
+    end
+    unless options[:app] || options[:slice]
+      abort_with(optparse: optparse, message: "Must specify either --app or --slice.\nUse --app for main app policies, --slice for slice policies.")
     end
 
     puts "Generating policy: #{options.inspect}"
     generate_policy(options[:policy], app_name: options[:app], slice_name: options[:slice])
   end
 
-  private
-  # The generate_policy method creates the policy file at the main
-  # application or slice level for Hanami 2.x applications.
-  # By default all actions to check against are commented out.
+  def self.abort_with(optparse:, message:)
+    puts "Error: #{message}"
+    puts optparse
+    exit 1
+  end
 
-  # Uncomment the needed actions and define appropriate user roles.
+  def self.camelize(name)
+    name.split("_").map { |part| part.downcase.capitalize }.join
+  end
 
+  # Writes the policy file for the main app or a slice.
   def self.generate_policy(policy_name, app_name: nil, slice_name: nil)
     if slice_name
-      namespace = slice_name.split("_").map(&:downcase).map(&:capitalize).join
-      folder_namespace = slice_name.split("_").map(&:downcase).join("_")
-      policies_dir = "slices/#{folder_namespace}/policies"
+      namespace = camelize(slice_name)
+      policies_dir = "slices/#{slice_name.downcase}/policies"
     elsif app_name
-      namespace = app_name.split("_").map(&:downcase).map(&:capitalize).join
+      namespace = camelize(app_name)
       policies_dir = "app/policies"
     else
       raise ArgumentError, "Please specify either app_name or slice_name."
     end
 
-    policy_class_name = "#{policy_name.split("_").map(&:downcase).map(&:capitalize).join}Policy"
+    policy_class_name = "#{camelize(policy_name)}Policy"
 
+    # YOUR TURN (fixes 2 and 4) — step 6 of 6. Test: test/rokku/generator_test.rb
+    #
+    # This is still the Rokku 2 template. Change it so that:
+    #   - fix 4: the class sits inside "module Policies", nested in the
+    #     namespace module, because Hanami's autoloader (Zeitwerk) expects
+    #     <Namespace>::Policies::<Name>Policy for app/policies/*.rb.
+    #   - fix 2: every role list starts as an empty array instead of a
+    #     commented-out line, so an untouched policy denies everyone.
+    #   - the policy wraps the roles it receives with Array(roles).
+    # Also fix the "Namespace:" line printed after generation (further down).
+    #
+    # Direction: edit the heredoc text only; the tests read the generated file
+    # and also load it to check that it denies by default.
     policy_content = <<~RUBY
       # frozen_string_literal: true
-      
+
       module #{namespace}
         class #{policy_class_name}
           def initialize(roles)
@@ -139,8 +139,8 @@ module Commands
         end
       end
     RUBY
-    
-    FileUtils.mkdir_p(policies_dir) unless File.directory?(policies_dir)
+
+    FileUtils.mkdir_p(policies_dir)
     policy_file = "#{policies_dir}/#{policy_name.downcase}_policy.rb"
 
     if File.exist?(policy_file)
@@ -151,5 +151,6 @@ module Commands
       puts "✓ Generated policy: #{policy_file}."
       puts "  Namespace: #{namespace}::#{policy_class_name}."
     end
+    policy_file
   end
 end
