@@ -7,26 +7,18 @@ module Rokku
   # one role), so Rokku reads user.roles and nothing else. A single string is
   # still accepted, because Rokku 2 apps may pass one.
   module Roles
-    # YOUR TURN (fix 7) — step 1 of 6. Test: test/rokku/roles_test.rb
+    # If a user object doesn't have the method roles, that is a setup mistake
+    # and it should be raised, rather than denied.
+    # An app with a misconfigured user struct then fails its tests at once,
+    # instead of quietly denying everyone.
     #
-    # Return user.roles as an array of strings, whatever shape it came in:
-    #   ["admin", "dispatcher"] -> ["admin", "dispatcher"]
-    #   "admin"                 -> ["admin"]
-    #   ["admin", :viewer]      -> ["admin", "viewer"]
-    #   nil                     -> []
-    #   ["admin", nil, ""]      -> ["admin"]
-    #
-    # A user object without a roles method is a setup mistake: raise
-    # Rokku::Error (inside module Rokku, plain Error is enough). The message
-    # must contain "<UserClass> has no #roles method". Never fall back to a
-    # single role column.
-    #
-    # Direction: a guard clause for the missing method first; ask the object
-    # whether it has the method before you call it. Then make the value an
-    # array whatever it is, and clean it up in a few named steps, not one
-    # long chain.
+    # The Array(key) with chained map and reject then takes care of any elements
+    # being empty strings, nil or symbols.
     def self.for(user)
-      raise NotImplementedError, "YOUR TURN (fix 7): Rokku::Roles.for"
+      raise Rokku::Error, "#{user.class} has no #roles method" unless user.respond_to?(:roles)
+      Array(user.roles)
+        .map { |role| role.to_s }
+        .reject { |role| role == "" }
     end
   end
 end
