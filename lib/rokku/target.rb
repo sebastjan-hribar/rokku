@@ -19,35 +19,35 @@ module Rokku
     # Segments needed after "Actions": at least one resource and the action.
     MINIMUM_SEGMENTS_AFTER_ACTIONS = 2
 
-    # YOUR TURN (fix 6) — step 2 of 6. Test: test/rokku/target_test.rb
-    #
-    # Split the class name into a Target:
-    #   "Fsm::Actions::WorkOrders::Update"  -> namespace "Fsm", resource ["WorkOrders"], action "Update"
-    #   "Fsm::Actions::Admin::Users::Index" -> namespace "Fsm", resource ["Admin", "Users"], action "Index"
-    # Rokku 2 used fixed positions (split("::")[2] and [3]), which is why
-    # nested actions picked the wrong policy. Anchor on the "Actions" segment
-    # instead: namespace = everything before it, action = the last segment,
+    # The class name is split into namespace, resource and action
+    # without using the fixed array positions. The anchor is the "Actions" segment
+    # so namespace = everything before it, action = the last segment and
     # resource = everything in between.
+    #   "Fsm::Actions::WorkOrders::Update"  -> namespace "Fsm", resource ["WorkOrders"], action "Update"
+    #   "Fsm::Web::Actions::Admin::Users::Index" -> namespace "Fsm::Web", resource ["Admin", "Users"], action "Index"
     #
-    # When parsable? says no, raise TargetNotInferable. The message must
-    # contain the class name and the word "policy:" (the tests check both).
-    # class_name can be nil (an anonymous class).
-    #
-    # Direction: split into segments, find where "Actions" is, check with
-    # parsable?, then take slices of the array.
+    # The guard for splitting is parsable?, which decides:
+    # if it says no, this method raises TargetNotInferable with the class name in the message."
     def self.from_class_name(class_name)
-      raise NotImplementedError, "YOUR TURN (fix 6): Rokku::Target.from_class_name"
+      segments = class_name.to_s.split("::")
+      actions_idx = segments.find_index("Actions")
+
+      unless parsable?(segments: segments, actions_index: actions_idx)
+        raise TargetNotInferable, "Error, policy: #{class_name} is not parsable."
+      end
+
+      namespace = segments[0...actions_idx].join("::")
+      resource = segments[(actions_idx + 1)...-1]
+      action = segments.last
+      Target.new(namespace: namespace, resource: resource, action: action)
     end
 
-    # YOUR TURN (fix 6), same step.
-    #
-    # True when there is at least one segment before "Actions" and at least
-    # MINIMUM_SEGMENTS_AFTER_ACTIONS after it. actions_index is nil when
-    # "Actions" isn't in the name at all.
-    #
-    # Direction: one guard clause per way it can fail, then one comparison.
+    # Both checks matter: no Actions means it isn't a Hanami action.
+    # Actions first means there's no namespace to find the policy in.
     def self.parsable?(segments:, actions_index:)
-      raise NotImplementedError, "YOUR TURN (fix 6): Rokku::Target.parsable?"
+      return false if actions_index.nil?
+      return false if actions_index.zero?
+      segments.size - 1 - actions_index >= MINIMUM_SEGMENTS_AFTER_ACTIONS
     end
   end
 end

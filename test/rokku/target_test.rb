@@ -46,5 +46,12 @@ describe Rokku::Target do
     it "raises TargetNotInferable for an anonymous class" do
       _ { Rokku::Target.from_class_name(nil) }.must_raise Rokku::TargetNotInferable
     end
+
+    it "keeps a namespace of several segments" do
+      target = Rokku::Target.from_class_name("Fsm::Web::Actions::Tasks::New")
+
+      _(target.namespace).must_equal "Fsm::Web"
+      _(target.resource).must_equal ["Tasks"]
+    end
   end
 end
