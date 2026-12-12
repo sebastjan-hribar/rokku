@@ -39,7 +39,7 @@ module Hanami
     # so one `before :check_authorization` in the base action covers every route:
     #   authorized?(current_user)
     #   Fsm::Actions::WorkOrders::Update -> Fsm::Policies::WorkOrdersPolicy#update?
-    #   (lookup order in Rokku::PolicyLookup; errors print every name it tried)
+    #   (naming rule in Rokku::PolicyLookup; errors print the class name expected)
     #
     # Custom (non-REST) actions name their policy method:
     #   authorized?(current_user, permission: :archive?)

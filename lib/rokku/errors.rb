@@ -22,18 +22,18 @@ module Rokku
     end
   end
 
-  # No policy class exists under any of the names Rokku tried. This is a setup
-  # error, so it is raised even by authorized? instead of being turned into a
-  # silent denial. The message lists every name tried.
+  # The policy class Rokku expects for an action doesn't exist. This is a
+  # setup error, so it is raised even by authorized? instead of being turned
+  # into a silent denial. The message names the class Rokku looked for.
   class PolicyNotFound < Error
-    attr_reader :candidates, :action_class_name
+    attr_reader :policy_name, :action_class_name
 
-    def initialize(candidates:, action_class_name:)
-      @candidates = candidates
+    def initialize(policy_name:, action_class_name:)
+      @policy_name = policy_name
       @action_class_name = action_class_name
       super(
-        "No policy found for #{action_class_name}. Looked for: #{candidates.join(", ")}. " \
-        "Create one of them, or pass policy: for this action."
+        "No policy found for #{action_class_name}. Expected #{policy_name}. " \
+        "Create it, or pass policy: for this action."
       )
     end
   end

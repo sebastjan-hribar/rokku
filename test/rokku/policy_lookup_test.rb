@@ -2,56 +2,59 @@
 
 require "test_helper"
 
-# Fixes 3, 4 and 6: where Rokku looks for a policy,
+# Fixes 3, 4 and 6: where Rokku looks for a policy (only <Ns>::Policies::),
 # and what happens when none exists.
 describe Rokku::PolicyLookup do
-  def find(class_name)
+  # Test helper: reads the action name with Target, then calls
+  # PolicyLookup.find!. Raises PolicyNotFound like find! does, hence the bang.
+  def find_policy!(class_name)
     target = Rokku::Target.from_class_name(class_name)
     Rokku::PolicyLookup.find!(namespace: target.namespace, resource: target.resource, action_class_name: class_name)
   end
 
-  describe ".candidates" do
-    it "lists the Policies:: location first, then the Rokku 2 location" do
-      _(Rokku::PolicyLookup.candidates(namespace: "Fsm", resource: ["Tasks"])).must_equal [
-        "Fsm::Policies::TasksPolicy",
-        "Fsm::TasksPolicy"
-      ]
+  describe ".policy_name" do
+    it "puts the policy in <Ns>::Policies::" do
+      _(Rokku::PolicyLookup.policy_name(namespace: "Fsm", resource: ["Tasks"])).must_equal "Fsm::Policies::TasksPolicy"
     end
 
-    it "adds the nested-module form for nested resources" do
-      _(Rokku::PolicyLookup.candidates(namespace: "Fsm", resource: %w[Admin Users])).must_equal [
-        "Fsm::Policies::AdminUsersPolicy",
-        "Fsm::Policies::Admin::UsersPolicy",
-        "Fsm::AdminUsersPolicy"
-      ]
+    it "keeps a nested resource as modules (folder form)" do
+      _(Rokku::PolicyLookup.policy_name(namespace: "Fsm", resource: %w[Admin Users])).must_equal "Fsm::Policies::Admin::UsersPolicy"
+    end
+
+    it "keeps a namespace of several segments" do
+      _(Rokku::PolicyLookup.policy_name(namespace: "Fsm::Web", resource: ["Tasks"])).must_equal "Fsm::Web::Policies::TasksPolicy"
     end
   end
 
   describe ".find!" do
-    it "prefers <Ns>::Policies:: over the Rokku 2 location" do
-      _(find("Testapp::Actions::Tasks::New")).must_equal Testapp::Policies::TasksPolicy
+    it "finds a policy in <Ns>::Policies::" do
+      _(find_policy!("Testapp::Actions::Tasks::New")).must_equal Testapp::Policies::TasksPolicy
     end
 
-    it "falls back to the Rokku 2 location" do
-      _(find("Testapp::Actions::Reports::Index")).must_equal Testapp::ReportsPolicy
+    it "does not look in the Rokku 2 location (<Ns>::<Res>Policy)" do
+      _(defined?(Testapp::ReportsPolicy)).must_equal "constant"
+      _ { find_policy!("Testapp::Actions::Reports::Index") }.must_raise Rokku::PolicyNotFound
     end
 
-    it "finds a nested resource by its joined name" do
-      _(find("Testapp::Actions::Admin::Users::Index")).must_equal Testapp::Policies::AdminUsersPolicy
+    it "finds a nested resource in its folder form" do
+      _(find_policy!("Testapp::Actions::Admin::Users::Index")).must_equal Testapp::Policies::Admin::UsersPolicy
     end
 
-    it "finds a nested resource in a nested module" do
-      _(find("Testapp::Actions::Admin::Settings::Show")).must_equal Testapp::Policies::Admin::SettingsPolicy
+    it "does not look for a flat name (Policies::AdminSettingsPolicy)" do
+      _(defined?(Testapp::Policies::AdminSettingsPolicy)).must_equal "constant"
+      error = _ { find_policy!("Testapp::Actions::Admin::Settings::Show") }.must_raise Rokku::PolicyNotFound
+
+      _(error.policy_name).must_equal "Testapp::Policies::Admin::SettingsPolicy"
     end
 
     it "finds a slice policy" do
-      _(find("Admin::Actions::Tasks::New")).must_equal Admin::Policies::TasksPolicy
+      _(find_policy!("Admin::Actions::Tasks::New")).must_equal Admin::Policies::TasksPolicy
     end
 
-    it "raises PolicyNotFound printing the action and every parsed name" do
-      error = _ { find("Testapp::Actions::Projects::Index") }.must_raise Rokku::PolicyNotFound
+    it "raises PolicyNotFound naming the action and the policy it expected" do
+      error = _ { find_policy!("Testapp::Actions::Projects::Index") }.must_raise Rokku::PolicyNotFound
 
-      _(error.candidates).must_equal ["Testapp::Policies::ProjectsPolicy", "Testapp::ProjectsPolicy"]
+      _(error.policy_name).must_equal "Testapp::Policies::ProjectsPolicy"
       _(error.action_class_name).must_equal "Testapp::Actions::Projects::Index"
       _(error.message).must_include "Testapp::Policies::ProjectsPolicy"
       _(error.message).must_include "pass policy: for this action"
@@ -59,7 +62,7 @@ describe Rokku::PolicyLookup do
 
     it "never picks up a top-level policy of the same name" do
       _(defined?(::OrphansPolicy)).must_equal "constant"
-      _ { find("Testapp::Actions::Orphans::Index") }.must_raise Rokku::PolicyNotFound
+      _ { find_policy!("Testapp::Actions::Orphans::Index") }.must_raise Rokku::PolicyNotFound
     end
   end
 

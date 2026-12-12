@@ -4,55 +4,42 @@ module Rokku
   # Finds the policy class from namespace + resource (the standard pattern).
   # Skipped when authorized? / authorize! get a policy: argument.
   #
-  # Order (first hit wins):
-  #   1. <Ns>::Policies::<ResourceJoined>Policy   e.g. Fsm::Policies::AdminUsersPolicy
-  #   2. <Ns>::Policies::<Res>::<Last>Policy      e.g. Fsm::Policies::Admin::UsersPolicy (nested only)
-  #   3. <Ns>::<ResourceJoined>Policy             e.g. Fsm::AdminUsersPolicy (Rokku 2 layout)
+  # One name per action, in <Ns>::Policies::, with the resource kept as
+  # modules, so app/policies/ mirrors app/actions/:
+  #   Fsm::Actions::WorkOrders::Update   -> Fsm::Policies::WorkOrdersPolicy
+  #   Fsm::Actions::Admin::Users::Index  -> Fsm::Policies::Admin::UsersPolicy
+  #                                         (app/policies/admin/users_policy.rb)
   #
-  # 1 and 2 match where Hanami's autoloader expects files in app/policies/;
-  # 3 keeps Rokku 2 apps working until their policies are moved.
+  # One convention instead of options: a flat Fsm::Policies::AdminUsersPolicy
+  # is not looked for. Neither is the Rokku 2 location (<Ns>::<Res>Policy,
+  # outside Policies::): on Hanami 3 that only works if the app loads policy
+  # files itself, and eager loading raises Zeitwerk::NameError. Apps that keep
+  # their policies there must stay on Rokku 2.
   module PolicyLookup
-    # YOUR TURN (fix 4) — step 3 of 6. Test: test/rokku/policy_lookup_test.rb
-    #
-    # Return the constant names to try, as strings, in the order above.
-    #   namespace "Fsm", resource ["Tasks"]
-    #     -> ["Fsm::Policies::TasksPolicy", "Fsm::TasksPolicy"]
-    #   namespace "Fsm", resource ["Admin", "Users"]
-    #     -> ["Fsm::Policies::AdminUsersPolicy", "Fsm::Policies::Admin::UsersPolicy", "Fsm::AdminUsersPolicy"]
-    #
-    # Direction: build the joined name once; add the nested form only when
-    # the resource has more than one part.
-    def self.candidates(namespace:, resource:)
-      raise NotImplementedError, "YOUR TURN (fix 4): Rokku::PolicyLookup.candidates"
+    # The resource parts are joined with "::" so they stay modules: a nested
+    # action's policy lives in a folder that mirrors app/actions/.
+    #   namespace "Fsm", resource ["Admin", "Users"] -> "Fsm::Policies::Admin::UsersPolicy"
+    def self.policy_name(namespace:, resource:)
+      "#{namespace}::Policies::#{resource.join("::")}Policy"
     end
 
-    # YOUR TURN (fix 3), same step.
-    #
-    # Try each candidate with resolve; return the first class found.
-    # None found: raise PolicyNotFound (see errors.rb for its keywords).
-    # A missing policy is a setup error, so it raises instead of denying.
-    #
-    # Direction: a loop with an early return, then the raise.
+    # A missing policy is a setup error, not a denial: raising makes the test
+    # suite fail at once, instead of every request being quietly refused.
     def self.find!(namespace:, resource:, action_class_name:)
-      raise NotImplementedError, "YOUR TURN (fix 3): Rokku::PolicyLookup.find!"
+      name = policy_name(namespace: namespace, resource: resource)
+      policy_class = resolve(name)
+      return policy_class if policy_class
+
+      raise PolicyNotFound.new(policy_name: name, action_class_name: action_class_name)
     end
 
-    # YOUR TURN (fix 4), same step.
-    #
-    # Turn "Fsm::Policies::TasksPolicy" into the class, or return nil when
-    # it doesn't exist. Two traps the tests check:
-    #   - Object.const_get("Fsm::Policies::TasksPolicy") also accepts a
-    #     top-level ::TasksPolicy, which is the wrong policy. Walk the name
-    #     one segment at a time and don't look in parent scopes.
-    #   - With Zeitwerk (Hanami's autoloader) a policy file may not be loaded
-    #     yet. Ask whether the constant is defined before you get it, so a
-    #     real error inside a policy file still raises instead of looking
-    #     like "not found".
-    #
-    # Direction: start at Object, step into one segment per loop pass. Look up
-    # const_defined? and const_get, and what their second argument does.
+    # Asking first turns "missing" into nil, because const_get raises
+    # NameError for a constant that doesn't exist. const_defined? also sees
+    # policies Zeitwerk hasn't loaded yet; const_get then loads the file.
     def self.resolve(name)
-      raise NotImplementedError, "YOUR TURN (fix 4): Rokku::PolicyLookup.resolve"
+      return nil unless Object.const_defined?(name)
+
+      Object.const_get(name)
     end
   end
 end

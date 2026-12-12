@@ -87,27 +87,29 @@ module Testapp
       end
     end
 
-    # Nested resource, joined name: Actions::Admin::Users -> AdminUsersPolicy.
-    class AdminUsersPolicy
-      def initialize(roles)
-        @user_roles = roles
-      end
-
-      def index?
-        @user_roles.include?("admin")
-      end
-    end
-
-    # Nested resource, nested module: Actions::Admin::Settings -> Policies::Admin::SettingsPolicy.
+    # Nested resource, folder form: Actions::Admin::Users -> Policies::Admin::UsersPolicy
+    # (app/policies/admin/users_policy.rb, mirroring app/actions/admin/users/).
     module Admin
-      class SettingsPolicy
+      class UsersPolicy
         def initialize(roles)
           @user_roles = roles
         end
 
-        def show?
+        def index?
           @user_roles.include?("admin")
         end
+      end
+    end
+
+    # Flat name for Actions::Admin::Settings: Rokku 3 must NOT find it, because
+    # only the folder form (Policies::Admin::SettingsPolicy) is looked for.
+    class AdminSettingsPolicy
+      def initialize(roles)
+        @user_roles = roles
+      end
+
+      def show?
+        true
       end
     end
   end
@@ -131,17 +133,7 @@ module Testapp
     end
   end
 
-  # Rokku 2 location. Shadowed by Policies::TasksPolicy, so it must never be used.
-  class TasksPolicy
-    def initialize(_roles)
-    end
-
-    def new?
-      raise "the Rokku 2 location must not win over Policies::"
-    end
-  end
-
-  # Rokku 2 location only: still found through the fallback.
+  # Left in the Rokku 2 location: Rokku 3 must NOT find it.
   class ReportsPolicy
     def initialize(roles)
       @user_roles = roles

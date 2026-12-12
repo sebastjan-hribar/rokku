@@ -111,13 +111,13 @@ describe "Hanami::Rokku#authorized?" do
     end
   end
 
-  describe "fix 4: Policies:: namespace with Rokku 2 fallback" do
-    it "uses Testapp::Policies::TasksPolicy, not Testapp::TasksPolicy" do
+  describe "fix 4: policies live in <Ns>::Policies::" do
+    it "uses Testapp::Policies::TasksPolicy" do
       _(new_task.authorized?(RolesUser.new(id: 1, roles: "level_one_user"))).must_equal true
     end
 
-    it "still finds a policy in the Rokku 2 location" do
-      _(Testapp::Actions::Reports::Index.new.authorized?(RolesUser.new(id: 1, roles: "viewer"))).must_equal true
+    it "raises PolicyNotFound for a policy left in the Rokku 2 location" do
+      _ { Testapp::Actions::Reports::Index.new.authorized?(RolesUser.new(id: 1, roles: ["viewer"])) }.must_raise Rokku::PolicyNotFound
     end
   end
 
@@ -125,13 +125,13 @@ describe "Hanami::Rokku#authorized?" do
     let(:admin) { RolesUser.new(id: 1, roles: "admin") }
     let(:viewer) { RolesUser.new(id: 2, roles: "viewer") }
 
-    it "checks Actions::Admin::Users::Index against AdminUsersPolicy#index?" do
+    it "checks Actions::Admin::Users::Index against Policies::Admin::UsersPolicy#index?" do
       _(Testapp::Actions::Admin::Users::Index.new.authorized?(admin)).must_equal true
       _(Testapp::Actions::Admin::Users::Index.new.authorized?(viewer)).must_equal false
     end
 
-    it "checks Actions::Admin::Settings::Show against Policies::Admin::SettingsPolicy#show?" do
-      _(Testapp::Actions::Admin::Settings::Show.new.authorized?(admin)).must_equal true
+    it "raises PolicyNotFound when only a flat-named policy exists" do
+      _ { Testapp::Actions::Admin::Settings::Show.new.authorized?(admin) }.must_raise Rokku::PolicyNotFound
     end
   end
 
