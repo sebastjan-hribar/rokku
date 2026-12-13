@@ -8,4 +8,4 @@
 /tmp/
 *.gem
 /Gemfile.lock
-/install*
+/*.sh
