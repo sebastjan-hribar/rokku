@@ -8,9 +8,9 @@ module Commands
     options = {}
     optparse = OptionParser.new do |opts|
       opts.banner = <<~BANNER
-
+ 
         Hanami 2.x / 3.x authorization policy generator
-
+ 
           Usage:
             rokku -p tasks -a myapp          # Main app: app/policies/tasks_policy.rb   (Myapp::Policies::TasksPolicy)
             rokku -p tasks -s admin          # Slice: slices/admin/policies/tasks_policy.rb (Admin::Policies::TasksPolicy)
@@ -65,6 +65,15 @@ module Commands
   end
 
   # Writes the policy file for the main app or a slice.
+  #
+  # Why Policies::? Hanami's autoloader (Zeitwerk) maps app/policies/tasks_policy.rb
+  # to <App>::Policies::TasksPolicy, and slices/<slice>/policies/ the same way
+  # under the slice module. Rokku 2 wrote <App>::TasksPolicy, which Hanami 3
+  # can't load from that folder (fix 4).
+  #
+  # Why empty lists? Rokku 2 generated commented-out lists, so an untouched
+  # policy crashed with a NoMethodError (a 500) instead of denying. An empty
+  # list denies everyone until roles are added (fix 2).
   def self.generate_policy(policy_name, app_name: nil, slice_name: nil)
     if slice_name
       namespace = camelize(slice_name)
@@ -78,63 +87,53 @@ module Commands
 
     policy_class_name = "#{camelize(policy_name)}Policy"
 
-    # YOUR TURN (fixes 2 and 4) — step 6 of 6. Test: test/rokku/generator_test.rb
-    #
-    # This is still the Rokku 2 template. Change it so that:
-    #   - fix 4: the class sits inside "module Policies", nested in the
-    #     namespace module, because Hanami's autoloader (Zeitwerk) expects
-    #     <Namespace>::Policies::<Name>Policy for app/policies/*.rb.
-    #   - fix 2: every role list starts as an empty array instead of a
-    #     commented-out line, so an untouched policy denies everyone.
-    #   - the policy wraps the roles it receives with Array(roles).
-    # Also fix the "Namespace:" line printed after generation (further down).
-    #
-    # Direction: edit the heredoc text only; the tests read the generated file
-    # and also load it to check that it denies by default.
     policy_content = <<~RUBY
       # frozen_string_literal: true
-
+ 
       module #{namespace}
-        class #{policy_class_name}
-          def initialize(roles)
-            @user_roles = roles
-            # Uncomment the required roles and add the
-            # appropriate user role to the @authorized_roles* array.
-            # @authorized_roles_for_new = []
-            # @authorized_roles_for_create = []
-            # @authorized_roles_for_show = []
-            # @authorized_roles_for_index = []
-            # @authorized_roles_for_edit = []
-            # @authorized_roles_for_update = []
-            # @authorized_roles_for_destroy = []
-          end
-
-          def new?
-            (@authorized_roles_for_new & @user_roles).any?
-          end
-
-          def create?
-            (@authorized_roles_for_create & @user_roles).any?
-          end
-
-          def show?
-            (@authorized_roles_for_show & @user_roles).any?
-          end
-
-          def index?
-            (@authorized_roles_for_index & @user_roles).any?
-          end
-
-          def edit?
-            (@authorized_roles_for_edit & @user_roles).any?
-          end
-
-          def update?
-            (@authorized_roles_for_update & @user_roles).any?
-          end
-
-          def destroy?
-            (@authorized_roles_for_destroy & @user_roles).any?
+        module Policies
+          class #{policy_class_name}
+            def initialize(roles)
+              @user_roles = roles
+ 
+              # Add the roles allowed to run each action, e.g. %w[admin dispatcher].
+              # An empty list denies everyone.
+              @authorized_roles_for_new = []
+              @authorized_roles_for_create = []
+              @authorized_roles_for_show = []
+              @authorized_roles_for_index = []
+              @authorized_roles_for_edit = []
+              @authorized_roles_for_update = []
+              @authorized_roles_for_destroy = []
+            end
+ 
+            def new?
+              (@authorized_roles_for_new & @user_roles).any?
+            end
+ 
+            def create?
+              (@authorized_roles_for_create & @user_roles).any?
+            end
+ 
+            def show?
+              (@authorized_roles_for_show & @user_roles).any?
+            end
+ 
+            def index?
+              (@authorized_roles_for_index & @user_roles).any?
+            end
+ 
+            def edit?
+              (@authorized_roles_for_edit & @user_roles).any?
+            end
+ 
+            def update?
+              (@authorized_roles_for_update & @user_roles).any?
+            end
+ 
+            def destroy?
+              (@authorized_roles_for_destroy & @user_roles).any?
+            end
           end
         end
       end
@@ -149,7 +148,9 @@ module Commands
     else
       File.write(policy_file, policy_content)
       puts "✓ Generated policy: #{policy_file}."
-      puts "  Namespace: #{namespace}::#{policy_class_name}."
+      # Why: print the full constant, so it can be checked against the
+      # class the policy lookup expects for the action.
+      puts "  Namespace: #{namespace}::Policies::#{policy_class_name}."
     end
     policy_file
   end
