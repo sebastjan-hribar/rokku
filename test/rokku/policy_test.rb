@@ -55,13 +55,13 @@ describe Rokku::Policy do
     it "raises without an action" do
       error = _ { Class.new(Rokku::Policy).allow(roles: %w[admin]) }.must_raise Rokku::Error
 
-      _(error.message).must_include "allow needs at least one action"
+      _(error.message).must_include "Allow needs at least one action"
     end
 
     it "raises for an action that isn't a symbol" do
       error = _ { Class.new(Rokku::Policy).allow("index", roles: %w[admin]) }.must_raise Rokku::Error
 
-      _(error.message).must_include "actions are symbols"
+      _(error.message).must_include "Actions are symbols"
     end
 
     it "raises for roles that aren't a list of strings" do

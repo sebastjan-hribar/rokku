@@ -1,5 +1,5 @@
 # frozen_string_literal: true
-
+ 
 module Rokku
   # Parent class for every policy. A policy lists, with allow lines, which
   # roles may run which actions:
@@ -22,79 +22,90 @@ module Rokku
   # `allow :index, roles: %w[admin]` inside `class WorkOrdersPolicy` calls
   # WorkOrdersPolicy.allow(:index, roles: ["admin"]), the class method below.
   class Policy
-    # YOUR TURN — step 1 of 5. Test: test/rokku/policy_test.rb, describe ".allow"
-    #
-    # Add one Rule per action to rule_list (given, below):
+    # Adds one Rule per action to rule_list:
     #   allow :index, :show, roles: %w[admin]
     #   # rule_list -> [Rule(action: :index, roles: ["admin"]),
     #   #               Rule(action: :show,  roles: ["admin"])]
-    #
-    # Raise Rokku::Error (plain Error is enough inside module Rokku), starting
-    # the message with the policy's name (#{name}), when:
-    #   - rule_list is already frozen: the policy was used, and a late allow
-    #     line would change rules while requests are checked. The message must
-    #     contain "the rules were fixed" and "Put every allow line in the class body"
-    #   - there is no action. Message: "allow needs at least one action"
-    #   - an action isn't a Symbol. Message: "actions are symbols"
-    #   - roles isn't an Array of Strings. Message: "roles is a list of role names"
-    # roles: has no default, so a missing roles: is Ruby's own ArgumentError.
-    #
-    # Until this step is done, every test file fails to load, because the
-    # fixture policies (test/support/fixtures.rb) call allow when they load.
-    #
-    # Direction: one guard clause per mistake, in the order above, then a loop
-    # that adds the rules. *actions collects every positional argument into an
-    # array. Freeze each rule's roles (roles.dup.freeze), so no rule can change
-    # after loading.
+    # A missing roles: is Ruby's own ArgumentError (the keyword has no default).
     def self.allow(*actions, roles:)
-      raise NotImplementedError, "YOUR TURN: Rokku::Policy.allow"
+      # Why: rules freeze on first use. A late allow line (a stray call in an
+      # action, a file that reopens the class) would change who may do what
+      # while requests are being checked. Without this guard Ruby would raise a
+      # FrozenError that says nothing about policies.
+      if rule_list.frozen?
+        raise Rokku::Error, "#{name}: the rules were fixed. Put every allow line in the class body."
+      end
+ 
+      # Why: `allow roles: %w[admin]` would silently add nothing.
+      if actions.empty?
+        raise Rokku::Error, "Allow needs at least one action."
+      end
+ 
+      # Why: actions are compared with ActionName's symbols (:mark_done), so
+      # allow "mark_done" would never match and deny everyone without a word.
+      actions.each do |action|
+        unless action.is_a?(Symbol)
+          raise Rokku::Error, "Actions are symbols; e.g. allow :index. Got #{action.inspect}."
+        end
+      end
+ 
+      # Why: user roles come from a text[] column, so they are strings.
+      # roles: "admin" or roles: [:admin] would never match anyone.
+      unless roles.is_a?(Array) && roles.all?(String)
+        raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
+      end
+ 
+      # Why dup.freeze: each rule gets its own read-only copy, so freezing it
+      # can't freeze an array the policy author still uses (e.g. a shared
+      # OFFICE_ROLES constant), and nothing can add a role to a rule later.
+      actions.each { |action| rule_list << Rule.new(action: action, roles: roles.dup.freeze) }
     end
-
+ 
     # The policy's rules. Reading them freezes the list, so nothing can add a
-    # rule while requests are being checked. Given.
+    # rule while requests are being checked.
     def self.rules
       rule_list.freeze
     end
-
-    # YOUR TURN — step 2 of 5. Test: test/rokku/policy_test.rb, describe ".allows?"
-    #
+ 
     # May any of these roles run this action?
     #   allow :index, roles: %w[admin viewer]
     #   allows?(action: :index, roles: ["viewer"])  # => true
     #   allows?(action: :index, roles: ["guest"])   # => false
-    #   allows?(action: :index, roles: [])          # => false
-    # Several lines for the same action are OR-ed: one matching line allows.
-    #
-    # No line at all for the action raises Rokku::Error: a convention break,
-    # because an action name with a typo would otherwise lock everyone out
-    # silently. The message must contain
-    #   "<PolicyName> has no allow line for :<action>" and
-    #   "an empty list denies everyone"
-    #
-    # Direction: read rules (not rule_list, so the list is frozen on first
-    # use), keep the rules for this action, raise if none, then ask whether
-    # any of them shares a role with roles. You used & for that in phase 1.
     def self.allows?(action:, roles:)
-      raise NotImplementedError, "YOUR TURN: Rokku::Policy.allows?"
+      # Why rules, not rule_list: reading rules freezes the list on first use.
+      rules_for_action = rules.select { |rule| rule.action == action }
+ 
+      # Why raise instead of deny: no line at all means the policy forgot the
+      # action (or the action name has a typo). Denying would lock everyone
+      # out silently; the error says which line to add.
+      if rules_for_action.empty?
+        raise Rokku::Error, "#{name} has no allow line for :#{action}. Add allow :#{action}, roles: %w[...]; an empty list denies everyone."
+      end
+ 
+      # Why any?: several lines for one action are OR-ed. any? stops at the
+      # first line that shares a role with the user and is false if none does.
+      # An empty role list or a user with no roles shares nothing, so denies.
+      rules_for_action.any? { |rule| (rule.roles & roles).any? }
     end
-
-    # YOUR TURN — step 3 of 5. Test: test/rokku/policy_test.rb, describe ".rules_for"
-    #
+ 
     # What this role may do, for reading in the console:
     #   WorkOrdersPolicy.rules_for("technician") # => {index: [], show: [], mark_done: []}
     #   WorkOrdersPolicy.rules_for("guest")      # => {}
-    # Each value lists the conditions on the record; an empty list means none.
-    # Phase 3 fills it in, so for now every value is [].
-    #
-    # Direction: start with an empty hash, go through rules, and add the
-    # rule's action for every rule whose roles include the role. Keys keep
-    # the order of the allow lines.
     def self.rules_for(role)
-      raise NotImplementedError, "YOUR TURN: Rokku::Policy.rules_for"
+      result = {}
+      rules.each do |rule|
+        # Why a hash: two lines for the same action set the same key, so an
+        # action appears once, in the order of the allow lines. The value is
+        # the record conditions, empty until phase 3 adds them.
+        if rule.roles.include?(role)
+          result[rule.action] = []
+        end
+      end
+      result
     end
-
+ 
     # The list allow adds to, one per policy class (stored on the class itself,
-    # not shared with subclasses). Given.
+    # not shared with subclasses).
     def self.rule_list
       @rule_list ||= []
     end

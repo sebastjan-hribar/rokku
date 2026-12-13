@@ -1,8 +1,8 @@
 # frozen_string_literal: true
-
+ 
 require "optparse"
 require "fileutils"
-
+ 
 module Commands
   def self.run(argv = ARGV)
     options = {}
@@ -16,31 +16,31 @@ module Commands
             rokku -p tasks -s admin          # Slice: slices/admin/policies/tasks_policy.rb (Admin::Policies::TasksPolicy)
           Flags:
       BANNER
-
+ 
       opts.on("-p", "--policy POLICY", "Specify a policy name (e.g., tasks, users, posts) - REQUIRED.") do |policy|
         options[:policy] = policy
       end
-
+ 
       opts.on("-a", "--app APP", "Specify the main app name (e.g., myapp, mytasks) - used for main app policies.") do |app|
         options[:app] = app
       end
-
+ 
       opts.on("-s", "--slice SLICE", "Specify a slice name (e.g., admin, api) - used for slice policies.") do |slice|
         options[:slice] = slice
       end
-
+ 
       opts.on("-h", "--help", "Display help.") do
         puts opts
         exit
       end
     end
-
+ 
     begin
       optparse.parse!(argv)
     rescue OptionParser::InvalidOption, OptionParser::MissingArgument => e
       abort_with(optparse: optparse, message: e.message)
     end
-
+ 
     abort_with(optparse: optparse, message: "No options provided.") if options.empty?
     abort_with(optparse: optparse, message: "Policy name is required (-p or --policy).") unless options[:policy]
     if options[:app] && options[:slice]
@@ -49,21 +49,21 @@ module Commands
     unless options[:app] || options[:slice]
       abort_with(optparse: optparse, message: "Must specify either --app or --slice.\nUse --app for main app policies, --slice for slice policies.")
     end
-
+ 
     puts "Generating policy: #{options.inspect}"
     generate_policy(options[:policy], app_name: options[:app], slice_name: options[:slice])
   end
-
+ 
   def self.abort_with(optparse:, message:)
     puts "Error: #{message}"
     puts optparse
     exit 1
   end
-
+ 
   def self.camelize(name)
     name.split("_").map { |part| part.downcase.capitalize }.join
   end
-
+ 
   # Writes the policy file for the main app or a slice.
   #
   # Why Policies::? Hanami's autoloader (Zeitwerk) maps app/policies/tasks_policy.rb
@@ -71,9 +71,11 @@ module Commands
   # under the slice module. Rokku 2 wrote <App>::TasksPolicy, which Hanami 3
   # can't load from that folder (fix 4).
   #
-  # Why empty lists? Rokku 2 generated commented-out lists, so an untouched
-  # policy crashed with a NoMethodError (a 500) instead of denying. An empty
-  # list denies everyone until roles are added (fix 2).
+  # Why allow lines? Rokku 3 reads only allow lines (phase 2). One line per
+  # REST action, each with an empty role list, so an untouched policy denies
+  # everyone, and a custom action without its own line raises. Commented-out
+  # examples of permit and the record rules come in phase 4, once phase 3
+  # has built them.
   def self.generate_policy(policy_name, app_name: nil, slice_name: nil)
     if slice_name
       namespace = camelize(slice_name)
@@ -84,64 +86,32 @@ module Commands
     else
       raise ArgumentError, "Please specify either app_name or slice_name."
     end
-
+ 
     policy_class_name = "#{camelize(policy_name)}Policy"
-
+ 
     policy_content = <<~RUBY
       # frozen_string_literal: true
  
       module #{namespace}
         module Policies
-          class #{policy_class_name}
-            def initialize(roles)
-              @user_roles = roles
- 
-              # Add the roles allowed to run each action, e.g. %w[admin dispatcher].
-              # An empty list denies everyone.
-              @authorized_roles_for_new = []
-              @authorized_roles_for_create = []
-              @authorized_roles_for_show = []
-              @authorized_roles_for_index = []
-              @authorized_roles_for_edit = []
-              @authorized_roles_for_update = []
-              @authorized_roles_for_destroy = []
-            end
- 
-            def new?
-              (@authorized_roles_for_new & @user_roles).any?
-            end
- 
-            def create?
-              (@authorized_roles_for_create & @user_roles).any?
-            end
- 
-            def show?
-              (@authorized_roles_for_show & @user_roles).any?
-            end
- 
-            def index?
-              (@authorized_roles_for_index & @user_roles).any?
-            end
- 
-            def edit?
-              (@authorized_roles_for_edit & @user_roles).any?
-            end
- 
-            def update?
-              (@authorized_roles_for_update & @user_roles).any?
-            end
- 
-            def destroy?
-              (@authorized_roles_for_destroy & @user_roles).any?
-            end
+          class #{policy_class_name} < Rokku::Policy
+            # Add the roles allowed to run each action, e.g. roles: %w[admin dispatcher].
+            # An empty list denies everyone.
+            allow :index, roles: %w[]
+            allow :show, roles: %w[]
+            allow :new, roles: %w[]
+            allow :create, roles: %w[]
+            allow :edit, roles: %w[]
+            allow :update, roles: %w[]
+            allow :destroy, roles: %w[]
           end
         end
       end
     RUBY
-
+ 
     FileUtils.mkdir_p(policies_dir)
     policy_file = "#{policies_dir}/#{policy_name.downcase}_policy.rb"
-
+ 
     if File.exist?(policy_file)
       puts "Policy already exists: #{policy_file}."
       puts "Skipping generation."
