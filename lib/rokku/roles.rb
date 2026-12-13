@@ -1,24 +1,24 @@
 # frozen_string_literal: true
 
 module Rokku
-  # Reads a user's roles into an array of strings.
+  # Reads a user's roles.
   #
-  # House conventions give users a `roles` array (PostgreSQL text[], at least
-  # one role), so Rokku reads user.roles and nothing else. A single string is
-  # still accepted, because Rokku 2 apps may pass one.
+  # Convention: users have a `roles` array of role names (PostgreSQL text[],
+  # at least one role). Anything else is a setup mistake and raises, with a
+  # message that says what Rokku expects. No other shapes are accepted.
   module Roles
-    # If a user object doesn't have the method roles, that is a setup mistake
-    # and it should be raised, rather than denied.
-    # An app with a misconfigured user struct then fails its tests at once,
-    # instead of quietly denying everyone.
-    #
-    # The Array(key) with chained map and reject then takes care of any elements
-    # being empty strings, nil or symbols.
+    # A user object without roles, or with roles that aren't an array, is a
+    # setup mistake: raising makes the test suite fail at once, instead of
+    # everyone being quietly denied.
     def self.for(user)
-      raise Rokku::Error, "#{user.class} has no #roles method" unless user.respond_to?(:roles)
-      Array(user.roles)
-        .map { |role| role.to_s }
-        .reject { |role| role == "" }
+      raise Rokku::Error, "#{user.class} has no #roles method. Rokku reads the user's roles from user.roles, an array of role names." unless user.respond_to?(:roles)
+
+      roles = user.roles
+      # to_ary instead of is_a?(Array): a PostgreSQL array column may arrive
+      # as an array-like object (Sequel::Postgres::PGArray), not a plain Array.
+      raise Rokku::Error, "#{user.class}#roles must be an array of role names, got #{roles.inspect}." unless roles.respond_to?(:to_ary)
+
+      roles.to_ary
     end
   end
 end

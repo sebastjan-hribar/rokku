@@ -57,7 +57,7 @@ describe Rokku::PolicyLookup do
       _(error.policy_name).must_equal "Testapp::Policies::ProjectsPolicy"
       _(error.action_class_name).must_equal "Testapp::Actions::Projects::Index"
       _(error.message).must_include "Testapp::Policies::ProjectsPolicy"
-      _(error.message).must_include "pass policy: for this action"
+      _(error.message).must_include "Create it"
     end
 
     it "never picks up a top-level policy of the same name" do

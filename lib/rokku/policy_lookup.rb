@@ -1,8 +1,7 @@
 # frozen_string_literal: true
 
 module Rokku
-  # Finds the policy class from namespace + resource (the standard pattern).
-  # Skipped when authorized? / authorize! get a policy: argument.
+  # Finds the policy class from namespace + resource.
   #
   # One name per action, in <Ns>::Policies::, with the resource kept as
   # modules, so app/policies/ mirrors app/actions/:

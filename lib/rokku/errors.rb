@@ -33,12 +33,12 @@ module Rokku
       @action_class_name = action_class_name
       super(
         "No policy found for #{action_class_name}. Expected #{policy_name}. " \
-        "Create it, or pass policy: for this action."
+        "Create it in app/policies/ (or the slice's policies/ folder)."
       )
     end
   end
 
   # The action's class name does not follow <Namespace>::Actions::<Resource>::<Action>,
-  # so Rokku cannot read the policy from it. Pass policy: and action: (or permission:).
+  # so Rokku cannot read the policy from it. The class has to be renamed.
   class TargetNotInferable < Error; end
 end

@@ -26,14 +26,14 @@ module Rokku
     #   "Fsm::Actions::WorkOrders::Update"  -> namespace "Fsm", resource ["WorkOrders"], action "Update"
     #   "Fsm::Web::Actions::Admin::Users::Index" -> namespace "Fsm::Web", resource ["Admin", "Users"], action "Index"
     #
-    # The guard for splitting is parsable?, which decides:
-    # if it says no, this method raises TargetNotInferable with the class name in the message."
+    # parsable? decides; if it says no, this method raises TargetNotInferable
+    # with the class name and the convention in the message.
     def self.from_class_name(class_name)
       segments = class_name.to_s.split("::")
       actions_idx = segments.find_index("Actions")
 
       unless parsable?(segments: segments, actions_index: actions_idx)
-        raise TargetNotInferable, "Error, policy: #{class_name} is not parsable."
+        raise TargetNotInferable, "Cannot read a policy from #{class_name.inspect}: expected <Namespace>::Actions::<Resource>::<Action>. Rename the class to follow that convention."
       end
 
       namespace = segments[0...actions_idx].join("::")
@@ -42,8 +42,8 @@ module Rokku
       Target.new(namespace: namespace, resource: resource, action: action)
     end
 
-    # Both checks matter: no Actions means it isn't a Hanami action.
-    # Actions first means there's no namespace to find the policy in.
+    # Both checks matter: no "Actions" means it isn't a Hanami action;
+    # "Actions" first means there's no namespace to find the policy in.
     def self.parsable?(segments:, actions_index:)
       return false if actions_index.nil?
       return false if actions_index.zero?

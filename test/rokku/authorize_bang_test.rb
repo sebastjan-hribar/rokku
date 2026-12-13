@@ -21,14 +21,6 @@ describe "Hanami::Rokku#authorize!" do
     _(error.check.policy_class).must_equal Testapp::Policies::TasksPolicy
   end
 
-  it "accepts the policy: escape hatch" do
-    auditor = RolesUser.new(id: 1, roles: ["auditor"])
-    policy = Testapp::Policies::Special::AuditPolicy
-
-    _(new_task.authorize!(auditor, policy: policy, action: :index)).must_equal true
-    _ { new_task.authorize!(RolesUser.new(id: 2, roles: ["guest"]), policy: policy, permission: :export?) }.must_raise Rokku::NotAuthorized
-  end
-
   it "lets PolicyNotFound through: a missing policy is a setup error, not a 403" do
     _ { Testapp::Actions::Projects::Index.new.authorize!(RolesUser.new(id: 1, roles: ["admin"])) }.must_raise Rokku::PolicyNotFound
   end

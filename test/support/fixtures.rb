@@ -3,7 +3,7 @@
 # Plain Ruby stand-ins for Hanami users, actions and policies.
 # No Hanami is loaded: Rokku must work from class names alone.
 
-# House-convention user: a roles array (a string still works for Rokku 2 apps).
+# House-convention user: a roles array.
 RolesUser = Data.define(:id, :roles)
 # No roles method at all: a setup mistake, Rokku raises.
 NoRolesUser = Data.define(:id)
@@ -51,11 +51,6 @@ module Testapp
         class Show < FakeAction; end
       end
     end
-  end
-
-  # Not an action: Rokku cannot infer a policy from this name.
-  module Services
-    class Mailer < FakeAction; end
   end
 
   module Policies
@@ -110,25 +105,6 @@ module Testapp
 
       def show?
         true
-      end
-    end
-  end
-
-  # No action name points here: only reachable with policy:.
-  module Policies
-    module Special
-      class AuditPolicy
-        def initialize(roles)
-          @user_roles = roles
-        end
-
-        def index?
-          @user_roles.include?("auditor")
-        end
-
-        def export?
-          @user_roles.include?("auditor")
-        end
       end
     end
   end

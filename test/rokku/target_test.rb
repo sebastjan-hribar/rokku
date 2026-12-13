@@ -28,11 +28,18 @@ describe Rokku::Target do
       _(target.action).must_equal "Index"
     end
 
-    it "raises TargetNotInferable without an Actions segment, pointing to policy:" do
+    it "keeps a namespace of several segments" do
+      target = Rokku::Target.from_class_name("Fsm::Web::Actions::Tasks::New")
+
+      _(target.namespace).must_equal "Fsm::Web"
+      _(target.resource).must_equal ["Tasks"]
+    end
+
+    it "raises TargetNotInferable without an Actions segment, naming the convention" do
       error = _ { Rokku::Target.from_class_name("Fsm::Services::Mailer") }.must_raise Rokku::TargetNotInferable
 
       _(error.message).must_include "Fsm::Services::Mailer"
-      _(error.message).must_include "policy:"
+      _(error.message).must_include "<Namespace>::Actions::<Resource>::<Action>"
     end
 
     it "raises TargetNotInferable when the action segment is missing" do
@@ -45,13 +52,6 @@ describe Rokku::Target do
 
     it "raises TargetNotInferable for an anonymous class" do
       _ { Rokku::Target.from_class_name(nil) }.must_raise Rokku::TargetNotInferable
-    end
-
-    it "keeps a namespace of several segments" do
-      target = Rokku::Target.from_class_name("Fsm::Web::Actions::Tasks::New")
-
-      _(target.namespace).must_equal "Fsm::Web"
-      _(target.resource).must_equal ["Tasks"]
     end
   end
 end

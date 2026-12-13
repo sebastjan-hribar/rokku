@@ -3,57 +3,29 @@
 require "rokku/version"
 require "rokku/errors"
 require "rokku/roles"
-require "rokku/rest_actions"
 require "rokku/target"
 require "rokku/policy_lookup"
+require "rokku/policy_method"
 require "rokku/check"
 require "rokku/legacy_check"
-
-module Rokku
-  PRODUCTION = "production"
-
-  # Hanami sets HANAMI_ENV; plain Rack apps set RACK_ENV.
-  def self.env
-    ENV.fetch("HANAMI_ENV") { ENV.fetch("RACK_ENV", "development") }
-  end
-
-  # Warnings point at policy mistakes during development; in production they
-  # would only add log noise, and the request is denied either way.
-  def self.warn(message)
-    return if env == PRODUCTION
-
-    Kernel.warn("[rokku] #{message}")
-  end
-end
 
 module Hanami
   # Mixin for actions. Kept under Hanami:: so existing `include Hanami::Rokku`
   # lines keep working; everything else lives in the top-level Rokku module.
-  # No included hook: including it adds these two methods and nothing else.
+  # No included hook: including it adds these methods and nothing else.
+  #
+  # Convention over configuration: there are no options. Everything comes
+  # from the action's class name:
+  #   Fsm::Actions::WorkOrders::Update -> Fsm::Policies::WorkOrdersPolicy#update?
+  #   Fsm::Actions::Admin::Users::Index -> Fsm::Policies::Admin::UsersPolicy#index?
+  #   Fsm::Actions::WorkOrders::MarkDone -> Fsm::Policies::WorkOrdersPolicy#mark_done?
+  # Anything that doesn't follow the convention raises a Rokku::Error saying
+  # what to change. Only facts about the request (signed out, wrong role) deny.
   module Rokku
     private
 
     # Role check: may this user run this action at all?
-    #
-    # Standard pattern — the policy and method come from the action's class name,
-    # so one `before :check_authorization` in the base action covers every route:
-    #   authorized?(current_user)
-    #   Fsm::Actions::WorkOrders::Update -> Fsm::Policies::WorkOrdersPolicy#update?
-    #   (naming rule in Rokku::PolicyLookup; errors print the class name expected)
-    #
-    # Custom (non-REST) actions name their policy method:
-    #   authorized?(current_user, permission: :archive?)
-    #
-    # Escape hatch, for a class that doesn't follow <App>::Actions::<Resource>::<Action>
-    # or a check against another policy — nothing is taken from the class name:
-    #   authorized?(current_user, policy: Fsm::Policies::WorkOrdersPolicy, action: :update)
-    #
-    # action: is one of new create show index edit update destroy (see
-    # Rokku::RestActions). Rokku 2 manual mode (namespace:, resource:, action:
-    # as strings) still works.
-    #
-    # Returns false for a signed-out user (nil). Raises Rokku::PolicyNotFound
-    # when no policy class exists, because that is a setup error, not a denial.
+    # A signed-out user (nil) gets false.
     #
     # YOUR TURN (fix 1) — step 5 of 6. Tests: test/rokku/authorized_test.rb
     # (all of it should pass once this is done) and authorize_bang_test.rb.
@@ -67,7 +39,7 @@ module Hanami
     # ::Rokku::Roles (leading ::) to reach the top-level module.
     #
     # Direction: one guard clause, then three lines.
-    def authorized?(user, policy: nil, action: nil, permission: nil, namespace: nil, resource: nil)
+    def authorized?(user)
       raise NotImplementedError, "YOUR TURN (fix 1): Hanami::Rokku#authorized?"
     end
 
@@ -84,20 +56,13 @@ module Hanami
     #
     # Direction: don't call authorized? here; you need the check object for
     # the error, so build it the same way.
-    def authorize!(user, policy: nil, action: nil, permission: nil, namespace: nil, resource: nil)
+    def authorize!(user)
       raise NotImplementedError, "YOUR TURN (fix 1): Hanami::Rokku#authorize!"
     end
 
     # Prefixed so it cannot clash with an app's own private methods.
-    def rokku_check(policy:, action:, permission:, namespace:, resource:)
-      ::Rokku::Check.build(
-        action_class_name: self.class.name,
-        policy: policy,
-        action: action,
-        permission: permission,
-        namespace: namespace,
-        resource: resource
-      )
+    def rokku_check
+      ::Rokku::Check.build(action_class_name: self.class.name)
     end
   end
 end
