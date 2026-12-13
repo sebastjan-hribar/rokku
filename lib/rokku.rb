@@ -25,39 +25,48 @@ module Hanami
     private
 
     # Role check: may this user run this action at all?
-    # A signed-out user (nil) gets false.
-    #
-    # YOUR TURN (fix 1) — step 5 of 6. Tests: test/rokku/authorized_test.rb
-    # (all of it should pass once this is done) and authorize_bang_test.rb.
-    #
-    # Rokku 2 called user.roles straight away, so a signed-out user (nil)
-    # crashed with a 500. Deny nil first. Then: build the check with
-    # rokku_check (below), read the roles with ::Rokku::Roles.for, and let
-    # ::Rokku::LegacyCheck.call decide.
-    #
-    # Inside Hanami::Rokku, a bare Rokku means Hanami::Rokku. Write
-    # ::Rokku::Roles (leading ::) to reach the top-level module.
-    #
-    # Direction: one guard clause, then three lines.
+    # Returns true or false. Use it when the action should do something
+    # else on "no" (redirect, show a message); otherwise use authorize!.
     def authorized?(user)
-      raise NotImplementedError, "YOUR TURN (fix 1): Hanami::Rokku#authorized?"
+      # Why: Rokku 2 called user.roles straight away, so a signed-out user
+      # crashed the request with a 500. Being signed out is a fact about the
+      # request, not a bug, so it denies.
+      return false if user.nil?
+
+      # Why: the policy class and method come from this action's class name
+      # (convention over configuration), so the action passes no options.
+      check = rokku_check
+
+      # Why: Roles.for raises if user.roles is missing or not an array, so a
+      # misconfigured user model fails loudly instead of denying silently.
+      roles = ::Rokku::Roles.for(user)
+
+      # Why: the leading :: reaches the top-level Rokku module; inside
+      # Hanami::Rokku a bare Rokku would mean this module itself.
+      ::Rokku::LegacyCheck.call(check: check, roles: roles)
     end
 
     # Same check, but raises instead of returning false, so the base action
-    # can map the errors once in handle_exception:
+    # maps the errors once in handle_exception:
     # NotSignedIn -> redirect to sign-in, NotAuthorized -> 403.
-    #
-    # YOUR TURN (fix 1), same step. Test: test/rokku/authorize_bang_test.rb
-    #
-    # Same as authorized?, with two differences: nil raises
-    # ::Rokku::NotSignedIn (so the app can redirect to sign-in), and a denial
-    # raises ::Rokku::NotAuthorized with the check, so its message names the
-    # policy method. Allowed returns true.
-    #
-    # Direction: don't call authorized? here; you need the check object for
-    # the error, so build it the same way.
+    # The default choice: a forgotten "no" branch still stops the request.
     def authorize!(user)
-      raise NotImplementedError, "YOUR TURN (fix 1): Hanami::Rokku#authorize!"
+      # Why: a separate error from NotAuthorized, so the app can send a
+      # signed-out user to sign in instead of showing a 403.
+      raise ::Rokku::NotSignedIn if user.nil?
+
+      # Why: built here instead of calling authorized?, because the error
+      # needs the check object to name the policy method in its message.
+      check = rokku_check
+      roles = ::Rokku::Roles.for(user)
+
+      if ::Rokku::LegacyCheck.call(check: check, roles: roles)
+        true
+      else
+        # Why: the message reads "Not authorized: <Policy>#<method>?", so a
+        # log line says exactly which rule denied.
+        raise ::Rokku::NotAuthorized, check
+      end
     end
 
     # Prefixed so it cannot clash with an app's own private methods.
