@@ -2,7 +2,8 @@
 
 require "test_helper"
 
-# Fixes 2 and 4 on the generator side: Policies:: namespace, empty role lists.
+# The generator: Policies:: namespace (fix 4), one allow line per REST
+# action with an empty role list (phase 2).
 describe "Commands.generate_policy" do
   # The generator writes relative to the current directory, like the CLI.
   def in_tmpdir(&block)
@@ -21,7 +22,7 @@ describe "Commands.generate_policy" do
 
       _(path).must_equal "app/policies/tasks_policy.rb"
       source = File.read(path)
-      _(source).must_include "module Testapp\n  module Policies\n    class TasksPolicy"
+      _(source).must_include "module Testapp\n  module Policies\n    class TasksPolicy < Rokku::Policy"
     end
   end
 
@@ -30,7 +31,7 @@ describe "Commands.generate_policy" do
       path = generate("tickets", slice_name: "admin")
 
       _(path).must_equal "slices/admin/policies/tickets_policy.rb"
-      _(File.read(path)).must_include "module Admin\n  module Policies\n    class TicketsPolicy"
+      _(File.read(path)).must_include "module Admin\n  module Policies\n    class TicketsPolicy < Rokku::Policy"
     end
   end
 
@@ -39,20 +40,20 @@ describe "Commands.generate_policy" do
       app_path = generate("chess_openings", app_name: "chess_base")
       slice_path = generate("user_tickets", slice_name: "Chess_admin")
 
-      _(File.read(app_path)).must_include "module ChessBase\n  module Policies\n    class ChessOpeningsPolicy"
+      _(File.read(app_path)).must_include "module ChessBase\n  module Policies\n    class ChessOpeningsPolicy < Rokku::Policy"
       _(slice_path).must_equal "slices/chess_admin/policies/user_tickets_policy.rb"
       _(File.read(slice_path)).must_include "module ChessAdmin"
     end
   end
 
-  it "initialises every role list, so an untouched policy denies everyone" do
+  it "writes an allow line with an empty role list for every REST action" do
     in_tmpdir do
       source = File.read(generate("tasks", app_name: "testapp"))
 
-      %w[new create show index edit update destroy].each do |action|
-        _(source).must_match(/^\s+@authorized_roles_for_#{action} = \[\]$/)
+      %w[index show new create edit update destroy].each do |action|
+        _(source).must_match(/^\s+allow :#{action}, roles: %w\[\]$/)
       end
-      _(source).wont_match(/#\s*@authorized_roles_for/)
+      _(source).wont_match(/@authorized_roles/)
     end
   end
 

@@ -5,9 +5,11 @@ require "rokku/errors"
 require "rokku/roles"
 require "rokku/target"
 require "rokku/policy_lookup"
-require "rokku/policy_method"
+require "rokku/action_name"
 require "rokku/check"
-require "rokku/legacy_check"
+require "rokku/rule"
+require "rokku/policy"
+require "rokku/policy_check"
 
 module Hanami
   # Mixin for actions. Kept under Hanami:: so existing `include Hanami::Rokku`
@@ -16,9 +18,9 @@ module Hanami
   #
   # Convention over configuration: there are no options. Everything comes
   # from the action's class name:
-  #   Fsm::Actions::WorkOrders::Update -> Fsm::Policies::WorkOrdersPolicy#update?
-  #   Fsm::Actions::Admin::Users::Index -> Fsm::Policies::Admin::UsersPolicy#index?
-  #   Fsm::Actions::WorkOrders::MarkDone -> Fsm::Policies::WorkOrdersPolicy#mark_done?
+  #   Fsm::Actions::WorkOrders::Update -> Fsm::Policies::WorkOrdersPolicy (allow :update)
+  #   Fsm::Actions::Admin::Users::Index -> Fsm::Policies::Admin::UsersPolicy (allow :index)
+  #   Fsm::Actions::WorkOrders::MarkDone -> Fsm::Policies::WorkOrdersPolicy (allow :mark_done)
   # Anything that doesn't follow the convention raises a Rokku::Error saying
   # what to change. Only facts about the request (signed out, wrong role) deny.
   module Rokku
@@ -43,7 +45,7 @@ module Hanami
 
       # Why: the leading :: reaches the top-level Rokku module; inside
       # Hanami::Rokku a bare Rokku would mean this module itself.
-      ::Rokku::LegacyCheck.call(check: check, roles: roles)
+      ::Rokku::PolicyCheck.call(check: check, roles: roles)
     end
 
     # Same check, but raises instead of returning false, so the base action
@@ -60,7 +62,7 @@ module Hanami
       check = rokku_check
       roles = ::Rokku::Roles.for(user)
 
-      if ::Rokku::LegacyCheck.call(check: check, roles: roles)
+      if ::Rokku::PolicyCheck.call(check: check, roles: roles)
         true
       else
         # Why: the message reads "Not authorized: <Policy>#<method>?", so a

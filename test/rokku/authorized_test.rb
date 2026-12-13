@@ -26,14 +26,14 @@ describe "Hanami::Rokku#authorized?" do
   end
 
   describe "custom actions" do
-    it "asks the policy method named after the action (MarkDone -> mark_done?)" do
+    it "checks the allow line named after the action (MarkDone -> :mark_done)" do
       _(Testapp::Actions::Tasks::MarkDone.new.authorized?(RolesUser.new(id: 1, roles: ["level_two_user"]))).must_equal true
     end
 
-    it "raises when the policy doesn't define the method (Archive -> archive?)" do
+    it "raises when the policy has no allow line for the action (Archive -> :archive)" do
       error = _ { Testapp::Actions::Tasks::Archive.new.authorized?(RolesUser.new(id: 1, roles: ["level_one_user"])) }.must_raise Rokku::Error
 
-      _(error.message).must_include "Testapp::Policies::TasksPolicy must define archive?"
+      _(error.message).must_include "Testapp::Policies::TasksPolicy has no allow line for :archive"
     end
   end
 
@@ -43,12 +43,19 @@ describe "Hanami::Rokku#authorized?" do
     end
   end
 
-  describe "fix 2: role list left commented out" do
-    it "raises, naming the policy method whose list is missing" do
+  describe "fix 2: an empty role list" do
+    it "denies everyone" do
       edit_task = Testapp::Actions::Tasks::Edit.new
-      error = _ { edit_task.authorized?(RolesUser.new(id: 1, roles: ["level_one_user"])) }.must_raise Rokku::Error
 
-      _(error.message).must_include "Testapp::Policies::TasksPolicy#edit?: the role list is not set"
+      _(edit_task.authorized?(RolesUser.new(id: 1, roles: ["level_one_user"]))).must_equal false
+    end
+  end
+
+  describe "phase 2: only allow lines" do
+    it "raises for a Rokku 2 policy with role lists" do
+      error = _ { Testapp::Actions::Legacy::Index.new.authorized?(RolesUser.new(id: 1, roles: ["admin"])) }.must_raise Rokku::Error
+
+      _(error.message).must_include "is not a Rokku 3 policy"
     end
   end
 
@@ -72,7 +79,7 @@ describe "Hanami::Rokku#authorized?" do
     let(:admin) { RolesUser.new(id: 1, roles: ["admin"]) }
     let(:viewer) { RolesUser.new(id: 2, roles: ["viewer"]) }
 
-    it "checks Actions::Admin::Users::Index against Policies::Admin::UsersPolicy#index?" do
+    it "checks Actions::Admin::Users::Index against Policies::Admin::UsersPolicy" do
       _(Testapp::Actions::Admin::Users::Index.new.authorized?(admin)).must_equal true
       _(Testapp::Actions::Admin::Users::Index.new.authorized?(viewer)).must_equal false
     end

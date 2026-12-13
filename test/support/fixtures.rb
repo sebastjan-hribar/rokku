@@ -42,6 +42,10 @@ module Testapp
       class Index < FakeAction; end
     end
 
+    module Legacy
+      class Index < FakeAction; end
+    end
+
     module Admin
       module Users
         class Index < FakeAction; end
@@ -54,81 +58,51 @@ module Testapp
   end
 
   module Policies
-    # Rokku 3 location (Zeitwerk-compatible).
-    class TasksPolicy
-      def initialize(roles)
-        @user_roles = roles
-        @authorized_roles_for_new = %w[level_one_user]
-        @authorized_roles_for_destroy = %w[level_one_user]
-        @authorized_roles_for_mark_done = %w[level_two_user]
-        # @authorized_roles_for_edit is deliberately left unset (issue 2).
-        # There is deliberately no archive? method (issue 3).
-      end
-
-      def new?
-        (@authorized_roles_for_new & @user_roles).any?
-      end
-
-      def edit?
-        (@authorized_roles_for_edit & @user_roles).any?
-      end
-
-      def destroy?
-        (@authorized_roles_for_destroy & @user_roles).any?
-      end
-
-      def mark_done?
-        (@authorized_roles_for_mark_done & @user_roles).any?
-      end
+    # Rokku 3 location (Zeitwerk-compatible), Rokku 3 format.
+    class TasksPolicy < Rokku::Policy
+      allow :new, :destroy, roles: %w[level_one_user]
+      allow :mark_done, roles: %w[level_two_user]
+      # An empty list denies everyone.
+      allow :edit, roles: %w[]
+      # There is deliberately no allow line for :archive (a convention break).
     end
 
     # Nested resource, folder form: Actions::Admin::Users -> Policies::Admin::UsersPolicy
     # (app/policies/admin/users_policy.rb, mirroring app/actions/admin/users/).
     module Admin
-      class UsersPolicy
-        def initialize(roles)
-          @user_roles = roles
-        end
-
-        def index?
-          @user_roles.include?("admin")
-        end
+      class UsersPolicy < Rokku::Policy
+        allow :index, roles: %w[admin]
       end
     end
 
     # Flat name for Actions::Admin::Settings: Rokku 3 must NOT find it, because
     # only the folder form (Policies::Admin::SettingsPolicy) is looked for.
-    class AdminSettingsPolicy
+    class AdminSettingsPolicy < Rokku::Policy
+      allow :show, roles: %w[admin]
+    end
+
+    # A Rokku 2 policy with role lists, in the right place: Rokku 3 raises.
+    class LegacyPolicy
       def initialize(roles)
         @user_roles = roles
+        @authorized_roles_for_index = %w[admin]
       end
 
-      def show?
-        true
+      def index?
+        (@authorized_roles_for_index & @user_roles).any?
       end
     end
   end
 
   # Left in the Rokku 2 location: Rokku 3 must NOT find it.
-  class ReportsPolicy
-    def initialize(roles)
-      @user_roles = roles
-    end
-
-    def index?
-      @user_roles.include?("viewer")
-    end
+  class ReportsPolicy < Rokku::Policy
+    allow :index, roles: %w[viewer]
   end
 end
 
 # A top-level policy must never be picked up for Testapp::Actions::Orphans.
-class OrphansPolicy
-  def initialize(_roles)
-  end
-
-  def index?
-    true
-  end
+class OrphansPolicy < Rokku::Policy
+  allow :index, roles: %w[admin]
 end
 
 # A slice.
@@ -140,14 +114,8 @@ module Admin
   end
 
   module Policies
-    class TasksPolicy
-      def initialize(roles)
-        @user_roles = roles
-      end
-
-      def new?
-        @user_roles.include?("level_three_user")
-      end
+    class TasksPolicy < Rokku::Policy
+      allow :new, roles: %w[level_three_user]
     end
   end
 end

@@ -14,10 +14,10 @@ describe "Hanami::Rokku#authorize!" do
     _ { new_task.authorize!(nil) }.must_raise Rokku::NotSignedIn
   end
 
-  it "raises NotAuthorized naming the policy method" do
+  it "raises NotAuthorized naming the policy and its allow line" do
     error = _ { new_task.authorize!(RolesUser.new(id: 1, roles: ["guest_user"])) }.must_raise Rokku::NotAuthorized
 
-    _(error.message).must_equal "Not authorized: Testapp::Policies::TasksPolicy#new?"
+    _(error.message).must_equal "Not authorized: Testapp::Policies::TasksPolicy (allow :new)"
     _(error.check.policy_class).must_equal Testapp::Policies::TasksPolicy
   end
 
