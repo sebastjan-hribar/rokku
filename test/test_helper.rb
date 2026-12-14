@@ -8,3 +8,4 @@ require "minitest/autorun"
 require "tmpdir"
 
 require_relative "support/fixtures"
+require_relative "support/record_fixtures"

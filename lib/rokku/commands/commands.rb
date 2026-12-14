@@ -1,8 +1,8 @@
 # frozen_string_literal: true
- 
+
 require "optparse"
 require "fileutils"
- 
+
 module Commands
   def self.run(argv = ARGV)
     options = {}
@@ -16,31 +16,31 @@ module Commands
             rokku -p tasks -s admin          # Slice: slices/admin/policies/tasks_policy.rb (Admin::Policies::TasksPolicy)
           Flags:
       BANNER
- 
+
       opts.on("-p", "--policy POLICY", "Specify a policy name (e.g., tasks, users, posts) - REQUIRED.") do |policy|
         options[:policy] = policy
       end
- 
+
       opts.on("-a", "--app APP", "Specify the main app name (e.g., myapp, mytasks) - used for main app policies.") do |app|
         options[:app] = app
       end
- 
+
       opts.on("-s", "--slice SLICE", "Specify a slice name (e.g., admin, api) - used for slice policies.") do |slice|
         options[:slice] = slice
       end
- 
+
       opts.on("-h", "--help", "Display help.") do
         puts opts
         exit
       end
     end
- 
+
     begin
       optparse.parse!(argv)
     rescue OptionParser::InvalidOption, OptionParser::MissingArgument => e
       abort_with(optparse: optparse, message: e.message)
     end
- 
+
     abort_with(optparse: optparse, message: "No options provided.") if options.empty?
     abort_with(optparse: optparse, message: "Policy name is required (-p or --policy).") unless options[:policy]
     if options[:app] && options[:slice]
@@ -49,21 +49,21 @@ module Commands
     unless options[:app] || options[:slice]
       abort_with(optparse: optparse, message: "Must specify either --app or --slice.\nUse --app for main app policies, --slice for slice policies.")
     end
- 
+
     puts "Generating policy: #{options.inspect}"
     generate_policy(options[:policy], app_name: options[:app], slice_name: options[:slice])
   end
- 
+
   def self.abort_with(optparse:, message:)
     puts "Error: #{message}"
     puts optparse
     exit 1
   end
- 
+
   def self.camelize(name)
     name.split("_").map { |part| part.downcase.capitalize }.join
   end
- 
+
   # Writes the policy file for the main app or a slice.
   #
   # Why Policies::? Hanami's autoloader (Zeitwerk) maps app/policies/tasks_policy.rb
@@ -86,9 +86,9 @@ module Commands
     else
       raise ArgumentError, "Please specify either app_name or slice_name."
     end
- 
+
     policy_class_name = "#{camelize(policy_name)}Policy"
- 
+
     policy_content = <<~RUBY
       # frozen_string_literal: true
  
@@ -108,10 +108,10 @@ module Commands
         end
       end
     RUBY
- 
+
     FileUtils.mkdir_p(policies_dir)
     policy_file = "#{policies_dir}/#{policy_name.downcase}_policy.rb"
- 
+
     if File.exist?(policy_file)
       puts "Policy already exists: #{policy_file}."
       puts "Skipping generation."

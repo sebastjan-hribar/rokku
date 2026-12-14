@@ -21,7 +21,9 @@ describe "Hanami::Rokku#authorized?" do
     end
 
     it "takes no options: everything comes from the class name" do
-      _ { new_task.authorized?(RolesUser.new(id: 1, roles: ["level_one_user"]), action: :destroy) }.must_raise ArgumentError
+      error = _ { new_task.authorized?(RolesUser.new(id: 1, roles: ["level_one_user"]), action: :destroy) }.must_raise Rokku::Error
+
+      _(error.message).must_include "Rokku 3 takes no options"
     end
   end
 

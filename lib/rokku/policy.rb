@@ -1,5 +1,5 @@
 # frozen_string_literal: true
- 
+
 module Rokku
   # Parent class for every policy. A policy lists, with allow lines, which
   # roles may run which actions:
@@ -35,12 +35,12 @@ module Rokku
       if rule_list.frozen?
         raise Rokku::Error, "#{name}: the rules were fixed. Put every allow line in the class body."
       end
- 
+
       # Why: `allow roles: %w[admin]` would silently add nothing.
       if actions.empty?
         raise Rokku::Error, "Allow needs at least one action."
       end
- 
+
       # Why: actions are compared with ActionName's symbols (:mark_done), so
       # allow "mark_done" would never match and deny everyone without a word.
       actions.each do |action|
@@ -48,25 +48,25 @@ module Rokku
           raise Rokku::Error, "Actions are symbols; e.g. allow :index. Got #{action.inspect}."
         end
       end
- 
+
       # Why: user roles come from a text[] column, so they are strings.
       # roles: "admin" or roles: [:admin] would never match anyone.
       unless roles.is_a?(Array) && roles.all?(String)
         raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
       end
- 
+
       # Why dup.freeze: each rule gets its own read-only copy, so freezing it
       # can't freeze an array the policy author still uses (e.g. a shared
       # OFFICE_ROLES constant), and nothing can add a role to a rule later.
       actions.each { |action| rule_list << Rule.new(action: action, roles: roles.dup.freeze) }
     end
- 
+
     # The policy's rules. Reading them freezes the list, so nothing can add a
     # rule while requests are being checked.
     def self.rules
       rule_list.freeze
     end
- 
+
     # May any of these roles run this action?
     #   allow :index, roles: %w[admin viewer]
     #   allows?(action: :index, roles: ["viewer"])  # => true
@@ -74,20 +74,20 @@ module Rokku
     def self.allows?(action:, roles:)
       # Why rules, not rule_list: reading rules freezes the list on first use.
       rules_for_action = rules.select { |rule| rule.action == action }
- 
+
       # Why raise instead of deny: no line at all means the policy forgot the
       # action (or the action name has a typo). Denying would lock everyone
       # out silently; the error says which line to add.
       if rules_for_action.empty?
         raise Rokku::Error, "#{name} has no allow line for :#{action}. Add allow :#{action}, roles: %w[...]; an empty list denies everyone."
       end
- 
+
       # Why any?: several lines for one action are OR-ed. any? stops at the
       # first line that shares a role with the user and is false if none does.
       # An empty role list or a user with no roles shares nothing, so denies.
       rules_for_action.any? { |rule| (rule.roles & roles).any? }
     end
- 
+
     # What this role may do, for reading in the console:
     #   WorkOrdersPolicy.rules_for("technician") # => {index: [], show: [], mark_done: []}
     #   WorkOrdersPolicy.rules_for("guest")      # => {}
@@ -103,7 +103,7 @@ module Rokku
       end
       result
     end
- 
+
     # The list allow adds to, one per policy class (stored on the class itself,
     # not shared with subclasses).
     def self.rule_list

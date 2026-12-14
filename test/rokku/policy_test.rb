@@ -119,8 +119,8 @@ describe Rokku::Policy do
     let(:work_orders) { PolicyExamples::WorkOrdersPolicy }
 
     it "lists the actions a role may run, with their conditions (none yet)" do
-      _(work_orders.rules_for("technician")).must_equal({index: [], show: [], mark_done: []})
-      _(work_orders.rules_for("admin")).must_equal({index: [], show: [], destroy: []})
+      _(work_orders.rules_for("technician")).must_equal({index: [[]], show: [[]], mark_done: [[]]})
+      _(work_orders.rules_for("admin")).must_equal({index: [[]], show: [[]], destroy: [[]]})
     end
 
     it "is empty for a role with no rules" do
