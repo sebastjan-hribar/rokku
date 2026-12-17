@@ -1,23 +1,10 @@
 # frozen_string_literal: true
 
 module Rokku
-  # YOUR TURN — steps 2 and 3 of 8 (step 1 is allow in your policy.rb).
-  #   Step 2: matches? in all four  Test: test/rokku/conditions_test.rb (the matches tests)
-  #   Step 3: filter in all four    Test: test/rokku/conditions_test.rb (the filter tests)
-  #
-  # Each method is two to four lines. Read values only with the helpers at
-  # the bottom of this file:
-  #   Conditions.read(user, :id, "user")              -> user.id
-  #   Conditions.read(record, column, "record")       -> e.g. record.technician_id
-  #   Conditions.read_list(user, list_name)           -> e.g. user.project_ids (an array)
-  # They raise a clear Rokku::Error when the repo didn't load the attribute.
-  # column (and values, for State) come from Data.define: inside a method
-  # they are plain method calls, like Check's policy_class.
-  #
-  # The nil rule (Owner, Same): read the user's value first; if it is nil,
-  # matches? returns false and filter returns {column => []}. Otherwise
-  # matches? compares and filter returns {column => the user's value}.
-  # Within and State need no nil rule: an empty list already matches nothing.
+  # Read values only through the helpers at the bottom of this file
+  # (Conditions.read, Conditions.read_list): they raise a clear Rokku::Error
+  # when the repo didn't load an attribute. column (and values, for State)
+  # come from Data.define and are plain method calls inside each method.
   #
   # The four record rule types used after if: in an allow line. Each one
   # answers two questions about the same rule, so a record check and a list
@@ -36,6 +23,7 @@ module Rokku
       def matches?(user:, record:)
         user_id = Conditions.read(user, :id, "user")
         return false if user_id.nil?
+
         record_value = Conditions.read(record, column, "record")
         record_value == user_id
       end
@@ -43,6 +31,7 @@ module Rokku
       def filter(user:)
         user_id = Conditions.read(user, :id, "user")
         return {column => []} if user_id.nil?
+
         {column => user_id}
       end
 
@@ -57,6 +46,7 @@ module Rokku
       def matches?(user:, record:)
         user_value = Conditions.read(user, column, "user")
         return false if user_value.nil?
+
         record_value = Conditions.read(record, column, "record")
         record_value == user_value
       end
@@ -64,6 +54,7 @@ module Rokku
       def filter(user:)
         user_value = Conditions.read(user, column, "user")
         return {column => []} if user_value.nil?
+
         {column => user_value}
       end
 
@@ -81,6 +72,8 @@ module Rokku
         user_list_values.include?(Conditions.read(record, column, "record"))
       end
 
+      # Why no nil rule: read_list raises on nil, and an empty list already
+      # matches no rows (project_id IN ()).
       def filter(user:)
         user_list_values = Conditions.read_list(user, list_name)
         {column => user_list_values}
@@ -99,6 +92,8 @@ module Rokku
     # state(:status, %w[open]): the record's value is one of the listed ones.
     #   %w[open].include?(record.status)
     State = Data.define(:column, :values) do
+      # Why user: when it's unused: Rule calls matches? and filter the same way
+      # on every rule type, without knowing which one it holds.
       def matches?(user:, record:)
         record_value = Conditions.read(record, column, "record")
         values.include?(record_value)

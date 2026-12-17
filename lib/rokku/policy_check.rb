@@ -1,15 +1,39 @@
 # frozen_string_literal: true
 
 module Rokku
-  # Runs one check against its policy and returns true or false.
-  # A class that isn't a Rokku::Policy (e.g. a Rokku 2 policy with role
-  # lists) raises: Rokku 3 reads only allow lines.
+  # Runs a check against its policy. A class that isn't a Rokku::Policy
+  # (e.g. a Rokku 2 policy with role lists) raises: Rokku 3 reads only allow
+  # lines.
   #
-  # Called by authorized?/authorize! in lib/rokku.rb with the Check built
-  # from the action's class name (lib/rokku/check.rb) and the user's roles
-  # (lib/rokku/roles.rb). Replaces phase 1's LegacyCheck.
+  # Called from lib/rokku.rb with the Check built from the action's class
+  # name (lib/rokku/check.rb), the user and the user's roles (lib/rokku/roles.rb):
+  #   call             the role check          authorized?(user), authorize!(user)
+  #   call_for_record  the record check        authorized?(user, record), authorize!(user, record)
+  #   index_filter     the list filter lambda  index_scope(user)
   module PolicyCheck
     def self.call(check:, roles:)
+      policy_class = rokku_policy!(check)
+
+      # Why: the format is right, so the policy's own allow lines decide.
+      # allows? also raises if the policy has no line for this action.
+      policy_class.allows?(action: check.action, roles: roles)
+    end
+
+    def self.call_for_record(check:, user:, roles:, record:)
+      policy_class = rokku_policy!(check)
+      policy_class.allows_record?(action: check.action, user: user, roles: roles, record: record)
+    end
+
+    # Why always the index lines, not check.action: a list is what index
+    # shows, whichever action asks for it.
+    def self.index_filter(check:, user:, roles:)
+      policy_class = rokku_policy!(check)
+      policy_class.index_filter(user: user, roles: roles)
+    end
+
+    # The policy class from the check, if it is a Rokku 3 policy. One guard
+    # for all three entry points, so none of them can forget it.
+    def self.rokku_policy!(check)
       # Why: check is the Check object, not the policy. policy_class is
       # whatever PolicyLookup found under the expected name.
       policy_class = check.policy_class
@@ -23,9 +47,8 @@ module Rokku
         raise Rokku::Error, "#{policy_class} is not a Rokku 3 policy. Make it inherit from Rokku::Policy and use allow lines, e.g. allow :index, roles: %w[admin]."
       end
 
-      # Why: the format is right, so the policy's own allow lines decide.
-      # allows? also raises if the policy has no line for this action.
-      policy_class.allows?(action: check.action, roles: roles)
+      policy_class
     end
+    private_class_method :rokku_policy!
   end
 end

@@ -28,8 +28,8 @@ module Rokku
 
     # Adds one Rule per action to rule_list:
     #   allow :index, :show, roles: %w[admin]
-    #   # rule_list -> [Rule(action: :index, roles: ["admin"]),
-    #   #               Rule(action: :show,  roles: ["admin"])]
+    #   # rule_list -> [Rule(action: :index, roles: ["admin"], conditions: []),
+    #   #               Rule(action: :show,  roles: ["admin"], conditions: [])]
     # A missing roles: is Ruby's own ArgumentError (the keyword has no default).
     #
     # if: is optional: one rule type, or a list of them (all must hold).
@@ -97,42 +97,110 @@ module Rokku
       rule_list.freeze
     end
 
-    # May any of these roles run this action?
+    # The role check: may any of these roles run this action at all?
+    # Conditions are not looked at, so a technician with only
+    #   allow :update, roles: %w[technician], if: owner(:technician_id)
+    # passes here (the before hook). The record check, allows_record?, comes
+    # once the action has loaded the record.
     #   allow :index, roles: %w[admin viewer]
     #   allows?(action: :index, roles: ["viewer"])  # => true
     #   allows?(action: :index, roles: ["guest"])   # => false
     def self.allows?(action:, roles:)
-      # Why rules, not rule_list: reading rules freezes the list on first use.
-      rules_for_action = rules.select { |rule| rule.action == action }
-
-      # Why raise instead of deny: no line at all means the policy forgot the
-      # action (or the action name has a typo). Denying would lock everyone
-      # out silently; the error says which line to add.
-      if rules_for_action.empty?
-        raise Rokku::Error, "#{name} has no allow line for :#{action}. Add allow :#{action}, roles: %w[...]; an empty list denies everyone."
-      end
-
       # Why any?: several lines for one action are OR-ed. any? stops at the
       # first line that shares a role with the user and is false if none does.
       # An empty role list or a user with no roles shares nothing, so denies.
-      rules_for_action.any? { |rule| (rule.roles & roles).any? }
+      lines_for!(action).any? { |rule| rule.for_roles?(roles) }
+    end
+
+    # The record check: may this user run this action on this record?
+    # A line allows when it names one of the roles AND all its conditions
+    # hold for the record. Several lines are OR-ed, as in allows?.
+    #   allow :update, roles: %w[technician], if: owner(:technician_id)
+    #   allows_record?(action: :update, user: tech, roles: tech.roles, record: own_order) # => true
+    def self.allows_record?(action:, user:, roles:, record:)
+      lines_for!(action).any? do |rule|
+        # Why for_roles? first: && stops at the first false, so the record is
+        # only read for lines that apply to this user's roles.
+        rule.for_roles?(roles) && rule.matches_record?(user: user, record: record)
+      end
+    end
+
+    # The list filter for index: a lambda the repo calls with its relation.
+    #   no index line for the roles  -> no rows (where(false))
+    #   a line without if:           -> every row (relation unchanged)
+    #   lines with if:               -> each line's where hashes (AND),
+    #                                   lines joined with union (OR)
+    # Used through index_scope(user) in an action:
+    #   users = user_repo.all_by_name(scope: index_scope(current_user))
+    def self.index_filter(user:, roles:)
+      matching_lines = lines_for!(:index).select { |rule| rule.for_roles?(roles) }
+
+      # Why where(false): a role with no index line must see nothing. The
+      # repo still gets a relation, so its own code needs no special case.
+      if matching_lines.empty?
+        return ->(relation) { relation.where(false) }
+      end
+
+      # Why: one line without if: allows every record, and OR with anything
+      # else is still everything.
+      if matching_lines.any? { |rule| !rule.conditional? }
+        return ->(relation) { relation }
+      end
+
+      # Why read the user's values now, not inside the lambda: a missing
+      # attribute (e.g. user.project_ids not loaded) raises in the action,
+      # where the stack trace points at the cause, not later inside the repo.
+      filters_per_line = matching_lines.map { |rule| rule.filters(user: user) }
+
+      lambda do |relation|
+        # One relation per line: its where calls one after another (AND).
+        line_relations = filters_per_line.map do |filters|
+          line_relation = relation
+          filters.each { |filter| line_relation = line_relation.where(filter) }
+          line_relation
+        end
+
+        # Lines joined with union (OR). With one line there is nothing to join.
+        combined = line_relations.first
+        line_relations.drop(1).each { |line_relation| combined = combined.union(line_relation) }
+        combined
+      end
     end
 
     # What this role may do, for reading in the console:
-    #   WorkOrdersPolicy.rules_for("technician") # => {index: [], show: [], mark_done: []}
+    #   WorkOrdersPolicy.rules_for("technician")
+    #   # => {index: [[owner(:technician_id)]], show: [[owner(:technician_id)]], mark_done: [[]]}
     #   WorkOrdersPolicy.rules_for("guest")      # => {}
+    # Each value has one group of conditions per allow line: OR between the
+    # groups, AND inside a group. [[]] is a line without if:.
     def self.rules_for(role)
       result = {}
       rules.each do |rule|
-        # Why a hash: two lines for the same action set the same key, so an
-        # action appears once, in the order of the allow lines. The value is
-        # the record conditions, empty until phase 3 adds them.
-        if rule.roles.include?(role)
-          result[rule.action] = []
-        end
+        next unless rule.roles.include?(role)
+
+        # Why a hash: an action appears once, in the order of the allow
+        # lines; each further line for it adds one more group.
+        result[rule.action] = [] unless result.key?(rule.action)
+        result[rule.action] << rule.conditions
       end
       result
     end
+
+    # The lines for one action. None is a convention break: the policy forgot
+    # the action, or its name has a typo.
+    def self.lines_for!(action)
+      # Why rules, not rule_list: reading rules freezes the list on first use.
+      lines = rules.select { |rule| rule.action == action }
+
+      # Why raise instead of deny: denying would lock everyone out silently;
+      # the error says which line to add.
+      if lines.empty?
+        raise Rokku::Error, "#{name} has no allow line for :#{action}. Add allow :#{action}, roles: %w[...]; an empty list denies everyone."
+      end
+
+      lines
+    end
+    private_class_method :lines_for!
 
     # The list allow adds to, one per policy class (stored on the class itself,
     # not shared with subclasses).
