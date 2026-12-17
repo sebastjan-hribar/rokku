@@ -21,15 +21,15 @@ module Rokku
     #   record.technician_id == user.id
     Owner = Data.define(:column) do
       def matches?(user:, record:)
-        user_id = Conditions.read(user, :id, "user")
+        user_id = Conditions.read(object: user, attribute: :id, label: "user")
         return false if user_id.nil?
 
-        record_value = Conditions.read(record, column, "record")
+        record_value = Conditions.read(object: record, attribute: column, label: "record")
         record_value == user_id
       end
 
       def filter(user:)
-        user_id = Conditions.read(user, :id, "user")
+        user_id = Conditions.read(object: user, attribute: :id, label: "user")
         return {column => []} if user_id.nil?
 
         {column => user_id}
@@ -44,15 +44,15 @@ module Rokku
     #   record.company_id == user.company_id
     Same = Data.define(:column) do
       def matches?(user:, record:)
-        user_value = Conditions.read(user, column, "user")
+        user_value = Conditions.read(object: user, attribute: column, label: "user")
         return false if user_value.nil?
 
-        record_value = Conditions.read(record, column, "record")
+        record_value = Conditions.read(object: record, attribute: column, label: "record")
         record_value == user_value
       end
 
       def filter(user:)
-        user_value = Conditions.read(user, column, "user")
+        user_value = Conditions.read(object: user, attribute: column, label: "user")
         return {column => []} if user_value.nil?
 
         {column => user_value}
@@ -68,18 +68,23 @@ module Rokku
     #   user.project_ids.include?(record.project_id)
     Within = Data.define(:column) do
       def matches?(user:, record:)
-        user_list_values = Conditions.read_list(user, list_name)
-        user_list_values.include?(Conditions.read(record, column, "record"))
+        user_list_values = Conditions.read_list(user: user, list_name: list_name)
+        record_value = Conditions.read(object: record, attribute: column, label: "record")
+        user_list_values.include?(record_value)
       end
 
       # Why no nil rule: read_list raises on nil, and an empty list already
       # matches no rows (project_id IN ()).
       def filter(user:)
-        user_list_values = Conditions.read_list(user, list_name)
+        user_list_values = Conditions.read_list(user: user, list_name: list_name)
         {column => user_list_values}
       end
 
-      # :project_id -> :project_ids
+      # :project_id -> :project_ids. A documented exception to Explicit over
+      # magic, like the action name: the user's list is found by a naming
+      # rule (the column without _id, plus _ids), and read with public_send.
+      # rule_types.rb checks the column ends in _id; read raises if the user
+      # has no such list.
       def list_name
         :"#{column.to_s.delete_suffix("_id")}_ids"
       end
@@ -95,7 +100,7 @@ module Rokku
       # Why user: when it's unused: Rule calls matches? and filter the same way
       # on every rule type, without knowing which one it holds.
       def matches?(user:, record:)
-        record_value = Conditions.read(record, column, "record")
+        record_value = Conditions.read(object: record, attribute: column, label: "record")
         values.include?(record_value)
       end
 
@@ -118,7 +123,7 @@ module Rokku
     # Reads one attribute from the user or the record. Rules never query the
     # database, so a missing attribute means the repo didn't load it.
     # public_send calls the method named by the symbol: record.technician_id.
-    def self.read(object, attribute, label)
+    def self.read(object:, attribute:, label:)
       unless object.respond_to?(attribute)
         raise Error, "The #{label} (#{object.class}) has no #{attribute}. Rules never query the database: load it in the repo."
       end
@@ -128,8 +133,8 @@ module Rokku
 
     # Reads the user's list for within. Missing or nil raises: an empty list
     # must be written as [] on purpose, not happen by accident.
-    def self.read_list(user, list_name)
-      list = read(user, list_name, "user")
+    def self.read_list(user:, list_name:)
+      list = read(object: user, attribute: list_name, label: "user")
       unless list.respond_to?(:to_ary)
         raise Error, "user.#{list_name} must be an array (within reads it). Got #{list.inspect}."
       end

@@ -19,7 +19,7 @@ module Rokku
   class NotAuthorized < Error
     attr_reader :check, :detail
 
-    def initialize(check = nil, detail = nil)
+    def initialize(check = nil, detail: nil)
       @check = check
       @detail = detail
       message = check ? "Not authorized: #{check}" : "Not authorized"

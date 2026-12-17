@@ -45,24 +45,14 @@ module Rokku
         raise Rokku::Error, "#{name}: the rules were fixed. Put every allow line in the class body."
       end
 
-      # Why: `allow roles: %w[admin]` would silently add nothing.
-      if actions.empty?
-        raise Rokku::Error, "Allow needs at least one action."
-      end
-
-      # Why: actions are compared with ActionName's symbols (:mark_done), so
-      # allow "mark_done" would never match and deny everyone without a word.
-      actions.each do |action|
-        unless action.is_a?(Symbol)
-          raise Rokku::Error, "Actions are symbols; e.g. allow :index. Got #{action.inspect}."
-        end
-      end
+      # Why: `allow roles: %w[admin]` would silently add nothing, and
+      # allow "mark_done" would never match ActionName's :mark_done and deny
+      # everyone without a word.
+      Validate.actions!(actions: actions, owner: name, line: "allow")
 
       # Why: user roles come from a text[] column, so they are strings.
       # roles: "admin" or roles: [:admin] would never match anyone.
-      unless roles.is_a?(Array) && roles.all?(String)
-        raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
-      end
+      Validate.roles!(roles: roles, owner: name)
 
       # Why: a typo such as iff: or roels: would otherwise be ignored silently.
       unknown_options = options.keys - [:if]
@@ -201,23 +191,14 @@ module Rokku
         raise Rokku::Error, "#{name}: the rules were fixed. Put every permit line in the class body."
       end
 
-      if actions.empty?
-        raise Rokku::Error, "#{name}: permit needs at least one action, e.g. permit :update, fields: %i[name], roles: %w[admin]."
-      end
-
-      invalid_actions = actions.reject { |action| action.is_a?(Symbol) }
-      unless invalid_actions.empty?
-        raise Rokku::Error, "#{name}: actions are symbols, e.g. permit :update. Got #{invalid_actions.inspect}."
-      end
+      Validate.actions!(actions: actions, owner: name, line: "permit")
 
       # Why symbols: Hanami's params use symbol keys (user[:email]).
       unless fields.is_a?(Array) && !fields.empty? && fields.all?(Symbol)
         raise Rokku::Error, "#{name}: fields is a list of symbols, e.g. fields: %i[name email]. Got #{fields.inspect}."
       end
 
-      unless roles.is_a?(Array) && roles.all?(String)
-        raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
-      end
+      Validate.roles!(roles: roles, owner: name)
 
       actions.each do |action|
         field_rule_list << FieldRule.new(action: action, fields: fields.dup.freeze, roles: roles.dup.freeze)
@@ -237,9 +218,7 @@ module Rokku
         raise Rokku::Error, "#{name}: permit_values takes a field symbol, e.g. permit_values :roles. Got #{field.inspect}."
       end
 
-      unless roles.is_a?(Array) && roles.all?(String)
-        raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
-      end
+      Validate.roles!(roles: roles, owner: name)
 
       unless only.is_a?(Array) && !only.empty?
         raise Rokku::Error, "#{name}: only is a list of allowed values, e.g. only: %w[company_pm translator]. Got #{only.inspect}."
@@ -305,8 +284,7 @@ module Rokku
     def self.params_problem(action:, roles:, params:)
       fields = permitted_fields(action: action, roles: roles)
 
-      params.each do |key, value|
-        field = key.to_sym
+      params.each do |field, value|
         return "field #{field}" unless fields.include?(field)
 
         allowed = permitted_values(field: field, roles: roles)
@@ -320,6 +298,34 @@ module Rokku
       end
 
       nil
+    end
+
+    # What this role may set, for reading in the console (the permit lines):
+    #   UsersPolicy.fields_for("company_admin")
+    #   # => {create: [:name, :surname, :email, :roles, :active], update: [...]}
+    def self.fields_for(role)
+      result = {}
+      field_rules.each do |rule|
+        next unless rule.roles.include?(role)
+
+        result[rule.action] = [] unless result.key?(rule.action)
+        rule.fields.each { |field| result[rule.action] << field unless result[rule.action].include?(field) }
+      end
+      result
+    end
+
+    # Which values this role may give, for reading in the console (the
+    # permit_values lines). A field that isn't listed takes any value.
+    #   UsersPolicy.values_for("company_admin") # => {roles: ["company_admin", "company_pm", "translator"]}
+    def self.values_for(role)
+      result = {}
+      value_rules.each do |rule|
+        next unless rule.roles.include?(role)
+
+        result[rule.field] = [] unless result.key?(rule.field)
+        rule.values.each { |value| result[rule.field] << value unless result[rule.field].include?(value) }
+      end
+      result
     end
 
     # The lines for one action. None is a convention break: the policy forgot

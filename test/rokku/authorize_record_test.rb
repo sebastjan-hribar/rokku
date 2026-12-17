@@ -19,24 +19,24 @@ describe "Hanami::Rokku with records" do
 
   describe "with a record" do
     it "allows a record the conditions accept" do
-      _(update.authorized?(technician, own_open)).must_equal true
-      _(update.authorize!(technician, own_open)).must_equal true
+      _(update.authorized?(technician, record: own_open)).must_equal true
+      _(update.authorize!(technician, record: own_open)).must_equal true
     end
 
     it "denies a record the conditions reject" do
-      _(update.authorized?(technician, colleagues)).must_equal false
+      _(update.authorized?(technician, record: colleagues)).must_equal false
 
-      error = _ { update.authorize!(technician, colleagues) }.must_raise Rokku::NotAuthorized
+      error = _ { update.authorize!(technician, record: colleagues) }.must_raise Rokku::NotAuthorized
       _(error.message).must_equal "Not authorized: Testapp::Policies::WorkOrdersPolicy (allow :update)"
     end
 
     it "still checks a signed-out user first" do
-      _(update.authorized?(nil, own_open)).must_equal false
-      _ { update.authorize!(nil, own_open) }.must_raise Rokku::NotSignedIn
+      _(update.authorized?(nil, record: own_open)).must_equal false
+      _ { update.authorize!(nil, record: own_open) }.must_raise Rokku::NotSignedIn
     end
 
     it "raises for a nil record: a 404 is the action's job, not a permission question" do
-      error = _ { update.authorize!(technician, nil) }.must_raise Rokku::Error
+      error = _ { update.authorize!(technician, record: nil) }.must_raise Rokku::Error
 
       _(error.message).must_include "the record is nil"
     end

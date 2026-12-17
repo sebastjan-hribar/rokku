@@ -23,7 +23,7 @@ describe "Rokku::Policy fields" do
     it "raise without an action" do
       error = _ { Class.new(Rokku::Policy).permit(fields: %i[name], roles: %w[admin]) }.must_raise Rokku::Error
 
-      _(error.message).must_include "permit needs at least one action"
+      _(error.message).must_include "Permit needs at least one action"
     end
 
     it "raise after the policy was used, like allow" do
@@ -64,6 +64,17 @@ describe "Rokku::Policy fields" do
     end
   end
 
+  describe ".fields_for and .values_for (printing the permit lines)" do
+    it "lists the fields a role may set per action" do
+      _(policy.fields_for("translator")).must_equal({create: %i[name surname email], update: %i[name surname email]})
+    end
+
+    it "lists the values a role may give" do
+      _(policy.values_for("company_admin")).must_equal({roles: %w[company_admin company_pm translator]})
+      _(policy.values_for("translator")).must_equal({})
+    end
+  end
+
   describe ".params_problem" do
     it "is nil when every field and value is allowed" do
       params = {name: "Ana", roles: %w[translator company_pm]}
@@ -80,10 +91,6 @@ describe "Rokku::Policy fields" do
     it "names a value the role may not give, in a list or alone" do
       _(policy.params_problem(action: :update, roles: %w[company_admin], params: {roles: %w[translator super_admin]})).must_equal 'value "super_admin" for roles'
       _(policy.params_problem(action: :update, roles: %w[company_admin], params: {roles: "super_admin"})).must_equal 'value "super_admin" for roles'
-    end
-
-    it "accepts string keys" do
-      _(policy.params_problem(action: :update, roles: %w[translator], params: {"name" => "Ana"})).must_be_nil
     end
   end
 end

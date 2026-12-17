@@ -9,8 +9,14 @@ describe "Hanami::Rokku fields" do
   let(:update) { Testapp::Actions::Users::Update.new }
 
   describe "permitted_params" do
-    it "returns the params with symbol keys when all is allowed" do
-      _(update.params_for(company_admin, {"name" => "Ana", "roles" => ["translator"]})).must_equal({name: "Ana", roles: ["translator"]})
+    it "returns the params unchanged when all is allowed" do
+      _(update.params_for(company_admin, {name: "Ana", roles: ["translator"]})).must_equal({name: "Ana", roles: ["translator"]})
+    end
+
+    it "raises Rokku::Error for string keys: those are unvalidated params" do
+      error = _ { update.params_for(company_admin, {"name" => "Ana"}) }.must_raise Rokku::Error
+
+      _(error.message).must_include "symbol keys"
     end
 
     it "raises NotAuthorized for a field the role may not set" do

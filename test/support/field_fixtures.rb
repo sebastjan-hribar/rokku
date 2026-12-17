@@ -10,7 +10,7 @@ module Testapp
       # through these methods, the way handle would.
       class FormAction < FakeAction
         def params_for(user, params)
-          permitted_params(user, params)
+          permitted_params(user, params: params)
         end
 
         def permissions_for(user)

@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased] — 3.0.0
 
-Rokku 3, phases 1 to 4: Hanami 3 compatibility, convention over configuration, policies written as `allow` lines, record rules and field rules.
+Rokku 3, phases 1 to 4 and 7: Hanami 3 compatibility, convention over configuration, policies written as `allow` lines, record rules, field rules, and a Rack middleware.
 
 ### Added
 
@@ -31,7 +31,7 @@ Rokku 3, phases 1 to 4: Hanami 3 compatibility, convention over configuration, p
   ```
 
   Rules never query the database: the user and the record must carry the values. A `nil` on the user never matches.
-- `authorize!(user, record)` and `authorized?(user, record)` check one record against the `if:` rules. Without a record they stay the role check, so the base action's `before` hook passes a role whose lines are conditional, and the action checks the record once it has loaded it. A `nil` record raises `Rokku::Error` (return 404 first).
+- `authorize!(user, record: work_order)` and `authorized?(user, record: work_order)` check one record against the `if:` rules. Without a record they stay the role check, so the base action's `before` hook passes a role whose lines are conditional, and the action checks the record once it has loaded it. A `nil` record raises `Rokku::Error` (return 404 first).
 - `index_scope(user)` returns the list filter from the policy's `index` lines, for the repo: `user_repo.all_by_name(scope: index_scope(current_user))`. Conditions become `where` calls, several lines are joined with `union`, an unconditional line leaves the relation unchanged, and a role without an `index` line gets no rows.
 - Field rules: `permit` says which fields a role may set in an action, `permit_values` which values a role may give a field. A field no `permit` line names can't be set by anyone.
 
@@ -40,9 +40,19 @@ Rokku 3, phases 1 to 4: Hanami 3 compatibility, convention over configuration, p
   permit :create, :update, fields: %i[company_id], roles: %w[super_admin]
   permit_values :roles, roles: %w[company_admin], only: %w[company_admin company_pm translator]
   ```
-- `permitted_params(user, request.params[:user])` in a create or update action returns the params with symbol keys, or raises `Rokku::NotAuthorized` (403) for a field or value the role may not set, naming it (`…: field company_id`). Hanami's `params` block still declares and validates the params.
+- `permitted_params(user, params: request.params[:user])` in a create or update action returns the validated params (symbol keys; string keys raise `Rokku::Error`), or raises `Rokku::NotAuthorized` (403) for a field or value the role may not set, naming it (`…: field company_id`). Hanami's `params` block still declares and validates the params.
 - `field_permissions(user)` in a new or edit action returns what the form may show, for the view: `permissions.field?(:company_id)`, `permissions.value?(:roles, "translator")`. New uses the create lines, edit the update lines.
-- `rules_for(role)` shows what a role may do, for the console: `WorkOrdersPolicy.rules_for("technician") # => {index: [[owner(:technician_id)]], update: [[owner(:technician_id), state(:status, ["open"])]]}`. Each value has one group of conditions per `allow` line; `[[]]` is a line without `if:`.
+- `Rokku::Middleware`: a role check for mounted Rack apps without Hanami actions, such as the Sidekiq dashboard. Signed out or a user that no longer exists: redirect to `/login`; wrong role: 403. An error while loading the user is not hidden.
+
+  ```ruby
+  Sidekiq::Web.use Rokku::Middleware,
+    roles: %w[super_admin],
+    load_user: ->(user_id) { Hanami.app["repos.user_repo"].find_by_id(user_id) }
+  mount Sidekiq::Web, at: "/sidekiq"
+  ```
+
+  The user id is read from `session[:current_user]` and signed-out visitors go to `/login`; neither is configurable.
+- `rules_for(role)` shows what a role may do, for the console: `WorkOrdersPolicy.rules_for("technician") # => {index: [[owner(:technician_id)]], update: [[owner(:technician_id), state(:status, ["open"])]]}`. Each value has one group of conditions per `allow` line; `[[]]` is a line without `if:`. `fields_for(role)` and `values_for(role)` do the same for the `permit` and `permit_values` lines.
 - Custom actions work without configuration: the action name in `allow` is the action's class name in snake_case (`MarkDone` → `allow :mark_done`).
 - `authorize!(user)`: raises `Rokku::NotSignedIn` for a signed-out user and `Rokku::NotAuthorized` when the role check fails, so a base action can map them once (redirect to sign-in / 403) in `handle_exception`.
 - Error classes under `Rokku::Error`: `NotSignedIn`, `NotAuthorized`, `PolicyNotFound`, `TargetNotInferable`.
@@ -52,7 +62,7 @@ Rokku 3, phases 1 to 4: Hanami 3 compatibility, convention over configuration, p
 ### Changed
 
 - **Breaking: policies are written as `allow` lines.** Rokku 2's role lists (`@authorized_roles_for_*` and one method per action) are no longer read; a policy that doesn't inherit from `Rokku::Policy` raises `Rokku::Error`. The generator writes the new format.
-- **Breaking: convention over configuration.** `authorized?` and `authorize!` take the user and, optionally, the record; Rokku 2's `namespace:`, `resource:` and `action:` are gone (passing them raises `Rokku::Error`). Everything comes from the action's class name, so one `before :check_authorization` in the base action covers every route. Anything that breaks the convention raises a `Rokku::Error` saying what to change; only facts about the request (signed out, wrong role) deny.
+- **Breaking: convention over configuration.** `authorized?` and `authorize!` take the user and, optionally, `record:`; Rokku 2's `namespace:`, `resource:` and `action:` are gone (passing them raises `ArgumentError`). Everything comes from the action's class name, so one `before :check_authorization` in the base action covers every route. Anything that breaks the convention raises a `Rokku::Error` saying what to change; only facts about the request (signed out, wrong role) deny.
 - **Breaking:** Rokku looks for policies only in `<App>::Policies::` (and `<Slice>::Policies::`), which is where Hanami's autoloader expects them. The Rokku 2 location `<App>::<Name>Policy` is no longer searched; apps that keep it stay on Rokku 2. The generator writes the new location.
 - Requires Ruby 3.3 or newer (as Hanami 3 does).
 - The gem installs only the `rokku` executable (it also installed `console` and `setup` before).
@@ -66,7 +76,7 @@ Rokku 3, phases 1 to 4: Hanami 3 compatibility, convention over configuration, p
 
 ### Upgrade notes
 
-- Required: call `authorized?` / `authorize!` without keyword arguments, and give users a `roles` array.
+- Required: drop Rokku 2's `namespace:`, `resource:` and `action:` keywords (they now raise `ArgumentError`), pass a record as `record:`, and give users a `roles` array.
 - Required: move every policy into the `Policies` module (`Myapp::TasksPolicy` → `Myapp::Policies::TasksPolicy`; the file stays in `app/policies/`). Rokku 3 raises `Rokku::PolicyNotFound` for a policy left outside it.
 - Required: rewrite each policy as `class TasksPolicy < Rokku::Policy` with one `allow` line per action. Each `@authorized_roles_for_update = %w[admin]` becomes `allow :update, roles: %w[admin]`, and the `update?` methods go.
 - Keep Hanami from registering policies as container components:
