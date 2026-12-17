@@ -12,13 +12,19 @@ module Rokku
   end
 
   # Signed in, but not allowed. Apps map this to 403.
-  # The message names the policy method for logs; user-facing text comes from i18n.
+  # The message names the allow line for logs (and, for fields, what was
+  # refused); user-facing text comes from i18n.
+  #   "Not authorized: Fsm::Policies::UsersPolicy (allow :update)"
+  #   "Not authorized: Fsm::Policies::UsersPolicy (allow :update): field company_id"
   class NotAuthorized < Error
-    attr_reader :check
+    attr_reader :check, :detail
 
-    def initialize(check = nil)
+    def initialize(check = nil, detail = nil)
       @check = check
-      super(check ? "Not authorized: #{check}" : "Not authorized")
+      @detail = detail
+      message = check ? "Not authorized: #{check}" : "Not authorized"
+      message = "#{message}: #{detail}" if detail
+      super(message)
     end
   end
 

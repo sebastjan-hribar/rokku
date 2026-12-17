@@ -91,10 +91,12 @@ module Rokku
       end
     end
 
-    # The policy's rules. Reading them freezes the list, so nothing can add a
-    # rule while requests are being checked.
+    # The policy's rules. Reading them freezes the lists (allow, permit and
+    # permit_values lines together), so nothing can add a rule while requests
+    # are being checked.
     def self.rules
-      rule_list.freeze
+      freeze_all_rules
+      rule_list
     end
 
     # The role check: may any of these roles run this action at all?
@@ -186,6 +188,140 @@ module Rokku
       result
     end
 
+    # --- Fields (permit, permit_values) -------------------------------------
+
+    # Which fields these roles may set in these actions. Default deny: a field
+    # that no permit line names can't be set by anyone.
+    #   permit :create, :update, fields: %i[name surname email], roles: %w[company_admin translator]
+    #   permit :create, :update, fields: %i[company_id], roles: %w[super_admin]
+    def self.permit(*actions, fields:, roles:)
+      # Why: the same reason as in allow: a late line would change the rules
+      # while requests are being checked.
+      if rule_list.frozen?
+        raise Rokku::Error, "#{name}: the rules were fixed. Put every permit line in the class body."
+      end
+
+      if actions.empty?
+        raise Rokku::Error, "#{name}: permit needs at least one action, e.g. permit :update, fields: %i[name], roles: %w[admin]."
+      end
+
+      invalid_actions = actions.reject { |action| action.is_a?(Symbol) }
+      unless invalid_actions.empty?
+        raise Rokku::Error, "#{name}: actions are symbols, e.g. permit :update. Got #{invalid_actions.inspect}."
+      end
+
+      # Why symbols: Hanami's params use symbol keys (user[:email]).
+      unless fields.is_a?(Array) && !fields.empty? && fields.all?(Symbol)
+        raise Rokku::Error, "#{name}: fields is a list of symbols, e.g. fields: %i[name email]. Got #{fields.inspect}."
+      end
+
+      unless roles.is_a?(Array) && roles.all?(String)
+        raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
+      end
+
+      actions.each do |action|
+        field_rule_list << FieldRule.new(action: action, fields: fields.dup.freeze, roles: roles.dup.freeze)
+      end
+    end
+
+    # Which values these roles may give one field. A field without
+    # permit_values lines takes any value; once it has one, a role without a
+    # line may set no value at all (default deny).
+    #   permit_values :roles, roles: %w[company_admin], only: %w[company_admin company_pm translator]
+    def self.permit_values(field, roles:, only:)
+      if rule_list.frozen?
+        raise Rokku::Error, "#{name}: the rules were fixed. Put every permit_values line in the class body."
+      end
+
+      unless field.is_a?(Symbol)
+        raise Rokku::Error, "#{name}: permit_values takes a field symbol, e.g. permit_values :roles. Got #{field.inspect}."
+      end
+
+      unless roles.is_a?(Array) && roles.all?(String)
+        raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
+      end
+
+      unless only.is_a?(Array) && !only.empty?
+        raise Rokku::Error, "#{name}: only is a list of allowed values, e.g. only: %w[company_pm translator]. Got #{only.inspect}."
+      end
+
+      value_rule_list << ValueRule.new(field: field, roles: roles.dup.freeze, values: only.dup.freeze)
+    end
+
+    def self.field_rules
+      freeze_all_rules
+      field_rule_list
+    end
+
+    def self.value_rules
+      freeze_all_rules
+      value_rule_list
+    end
+
+    # The fields these roles may set in this action, in the order of the
+    # permit lines, each once.
+    def self.permitted_fields(action:, roles:)
+      fields = []
+      field_rules.each do |rule|
+        next unless rule.action == action && rule.for_roles?(roles)
+
+        rule.fields.each { |field| fields << field unless fields.include?(field) }
+      end
+      fields
+    end
+
+    # The values these roles may give a field, or nil when the field has no
+    # permit_values lines (any value).
+    def self.permitted_values(field:, roles:)
+      lines = value_rules.select { |rule| rule.field == field }
+      return nil if lines.empty?
+
+      values = []
+      lines.each do |rule|
+        next unless rule.for_roles?(roles)
+
+        rule.values.each { |value| values << value unless values.include?(value) }
+      end
+      values
+    end
+
+    # What the form for this action may show: the fields, and the allowed
+    # values for the fields that have permit_values lines.
+    def self.field_permissions(action:, roles:)
+      fields = permitted_fields(action: action, roles: roles)
+      values = {}
+      fields.each do |field|
+        allowed = permitted_values(field: field, roles: roles)
+        values[field] = allowed unless allowed.nil?
+      end
+      FieldPermissions.new(fields: fields.freeze, values: values.freeze)
+    end
+
+    # Checks submitted params against the permit lines. Returns nil when
+    # everything is allowed, otherwise what was refused, for the error:
+    #   "field company_id"  or  "value \"super_admin\" for roles"
+    # Why refuse instead of dropping the key: the form never offers a field
+    # the role may not set, so its presence means a crafted request.
+    def self.params_problem(action:, roles:, params:)
+      fields = permitted_fields(action: action, roles: roles)
+
+      params.each do |key, value|
+        field = key.to_sym
+        return "field #{field}" unless fields.include?(field)
+
+        allowed = permitted_values(field: field, roles: roles)
+        next if allowed.nil?
+
+        # Why: a checkbox list (roles[]) arrives as an array; a select as one value.
+        submitted = value.is_a?(Array) ? value : [value]
+        submitted.each do |one_value|
+          return "value #{one_value.inspect} for #{field}" unless allowed.include?(one_value)
+        end
+      end
+
+      nil
+    end
+
     # The lines for one action. None is a convention break: the policy forgot
     # the action, or its name has a typo.
     def self.lines_for!(action)
@@ -202,11 +338,29 @@ module Rokku
     end
     private_class_method :lines_for!
 
-    # The list allow adds to, one per policy class (stored on the class itself,
-    # not shared with subclasses).
+    # The lists allow, permit and permit_values add to, one set per policy
+    # class (stored on the class itself, not shared with subclasses).
     def self.rule_list
       @rule_list ||= []
     end
     private_class_method :rule_list
+
+    def self.field_rule_list
+      @field_rule_list ||= []
+    end
+    private_class_method :field_rule_list
+
+    def self.value_rule_list
+      @value_rule_list ||= []
+    end
+    private_class_method :value_rule_list
+
+    # All three lists freeze together, the first time any rule is read.
+    def self.freeze_all_rules
+      rule_list.freeze
+      field_rule_list.freeze
+      value_rule_list.freeze
+    end
+    private_class_method :freeze_all_rules
   end
 end

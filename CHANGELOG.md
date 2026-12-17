@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased] — 3.0.0
 
-Rokku 3, phases 1 to 3: Hanami 3 compatibility, convention over configuration, policies written as `allow` lines, and record rules.
+Rokku 3, phases 1 to 4: Hanami 3 compatibility, convention over configuration, policies written as `allow` lines, record rules and field rules.
 
 ### Added
 
@@ -33,6 +33,15 @@ Rokku 3, phases 1 to 3: Hanami 3 compatibility, convention over configuration, p
   Rules never query the database: the user and the record must carry the values. A `nil` on the user never matches.
 - `authorize!(user, record)` and `authorized?(user, record)` check one record against the `if:` rules. Without a record they stay the role check, so the base action's `before` hook passes a role whose lines are conditional, and the action checks the record once it has loaded it. A `nil` record raises `Rokku::Error` (return 404 first).
 - `index_scope(user)` returns the list filter from the policy's `index` lines, for the repo: `user_repo.all_by_name(scope: index_scope(current_user))`. Conditions become `where` calls, several lines are joined with `union`, an unconditional line leaves the relation unchanged, and a role without an `index` line gets no rows.
+- Field rules: `permit` says which fields a role may set in an action, `permit_values` which values a role may give a field. A field no `permit` line names can't be set by anyone.
+
+  ```ruby
+  permit :create, :update, fields: %i[name surname email], roles: %w[super_admin company_admin translator]
+  permit :create, :update, fields: %i[company_id], roles: %w[super_admin]
+  permit_values :roles, roles: %w[company_admin], only: %w[company_admin company_pm translator]
+  ```
+- `permitted_params(user, request.params[:user])` in a create or update action returns the params with symbol keys, or raises `Rokku::NotAuthorized` (403) for a field or value the role may not set, naming it (`…: field company_id`). Hanami's `params` block still declares and validates the params.
+- `field_permissions(user)` in a new or edit action returns what the form may show, for the view: `permissions.field?(:company_id)`, `permissions.value?(:roles, "translator")`. New uses the create lines, edit the update lines.
 - `rules_for(role)` shows what a role may do, for the console: `WorkOrdersPolicy.rules_for("technician") # => {index: [[owner(:technician_id)]], update: [[owner(:technician_id), state(:status, ["open"])]]}`. Each value has one group of conditions per `allow` line; `[[]]` is a line without `if:`.
 - Custom actions work without configuration: the action name in `allow` is the action's class name in snake_case (`MarkDone` → `allow :mark_done`).
 - `authorize!(user)`: raises `Rokku::NotSignedIn` for a signed-out user and `Rokku::NotAuthorized` when the role check fails, so a base action can map them once (redirect to sign-in / 403) in `handle_exception`.

@@ -9,3 +9,4 @@ require "tmpdir"
 
 require_relative "support/fixtures"
 require_relative "support/record_fixtures"
+require_relative "support/field_fixtures"

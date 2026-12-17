@@ -10,6 +10,7 @@ require "rokku/check"
 require "rokku/conditions"
 require "rokku/rule_types"
 require "rokku/rule"
+require "rokku/field_rules"
 require "rokku/policy"
 require "rokku/policy_check"
 
@@ -83,6 +84,45 @@ module Hanami
 
       roles = ::Rokku::Roles.for(user)
       ::Rokku::PolicyCheck.index_filter(check: rokku_check, user: user, roles: roles)
+    end
+
+    # The submitted params, checked against the policy's permit lines for
+    # this action (Create -> :create, Update -> :update):
+    #   attributes = permitted_params(current_user, request.params[:user])
+    #   user_repo.update(user.id, attributes)
+    # Returns them with symbol keys. A field or value the role may not set
+    # raises NotAuthorized (403): the form never offers it, so its presence
+    # means a crafted request. Hanami's params block still declares and
+    # validates the params; Rokku only decides who may set what.
+    def permitted_params(user, params)
+      raise ::Rokku::NotSignedIn if user.nil?
+
+      # Why: a missing form (params[:user] is nil) or a string is a bug in
+      # the action, not a permission question.
+      unless params.is_a?(Hash)
+        raise ::Rokku::Error, "permitted_params takes the form's params hash, e.g. request.params[:user]. Got #{params.inspect}."
+      end
+
+      check = rokku_check
+      roles = ::Rokku::Roles.for(user)
+      problem = ::Rokku::PolicyCheck.params_problem(check: check, roles: roles, params: params)
+      raise ::Rokku::NotAuthorized.new(check, problem) if problem
+
+      # Why a new hash: the keys as symbols, whatever the params used.
+      permitted = {}
+      params.each { |key, value| permitted[key.to_sym] = value }
+      permitted
+    end
+
+    # What the form may show, for the view (New -> :create, Edit -> :update):
+    #   response.render(view, permissions: field_permissions(current_user))
+    #   <% if permissions.field?(:company_id) %> … <% end %>
+    #   <% if permissions.value?(:roles, value) %> … <% end %>
+    def field_permissions(user)
+      raise ::Rokku::NotSignedIn if user.nil?
+
+      roles = ::Rokku::Roles.for(user)
+      ::Rokku::PolicyCheck.field_permissions(check: rokku_check, roles: roles)
     end
 
     # The decision authorized? and authorize! share, so the two can't drift.

@@ -10,6 +10,8 @@ module Rokku
   #   call             the role check          authorized?(user), authorize!(user)
   #   call_for_record  the record check        authorized?(user, record), authorize!(user, record)
   #   index_filter     the list filter lambda  index_scope(user)
+  #   params_problem   the field check         permitted_params(user, params)
+  #   field_permissions what a form may show   field_permissions(user)
   module PolicyCheck
     def self.call(check:, roles:)
       policy_class = rokku_policy!(check)
@@ -29,6 +31,23 @@ module Rokku
     def self.index_filter(check:, user:, roles:)
       policy_class = rokku_policy!(check)
       policy_class.index_filter(user: user, roles: roles)
+    end
+
+    # Submitted params against the permit lines of this action (create,
+    # update). nil when all is allowed, otherwise what was refused.
+    def self.params_problem(check:, roles:, params:)
+      policy_class = rokku_policy!(check)
+      policy_class.params_problem(action: check.action, roles: roles, params: params)
+    end
+
+    # The form shown by new is submitted to create, edit's to update, so
+    # their field permissions are those of the action they submit to.
+    FORM_ACTIONS = {new: :create, edit: :update}.freeze
+
+    def self.field_permissions(check:, roles:)
+      policy_class = rokku_policy!(check)
+      action = FORM_ACTIONS.fetch(check.action, check.action)
+      policy_class.field_permissions(action: action, roles: roles)
     end
 
     # The policy class from the check, if it is a Rokku 3 policy. One guard
