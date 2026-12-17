@@ -34,11 +34,16 @@ module Rokku
     #   record.technician_id == user.id
     Owner = Data.define(:column) do
       def matches?(user:, record:)
-        raise NotImplementedError, "YOUR TURN: Conditions::Owner##matches?"
+        user_id = Conditions.read(user, :id, "user")
+        return false if user_id.nil?
+        record_value = Conditions.read(record, column, "record")
+        record_value == user_id
       end
 
       def filter(user:)
-        raise NotImplementedError, "YOUR TURN: Conditions::Owner##filter"
+        user_id = Conditions.read(user, :id, "user")
+        return {column => []} if user_id.nil?
+        {column => user_id}
       end
 
       def inspect
@@ -50,11 +55,16 @@ module Rokku
     #   record.company_id == user.company_id
     Same = Data.define(:column) do
       def matches?(user:, record:)
-        raise NotImplementedError, "YOUR TURN: Conditions::Same##matches?"
+        user_value = Conditions.read(user, column, "user")
+        return false if user_value.nil?
+        record_value = Conditions.read(record, column, "record")
+        record_value == user_value
       end
 
       def filter(user:)
-        raise NotImplementedError, "YOUR TURN: Conditions::Same##filter"
+        user_value = Conditions.read(user, column, "user")
+        return {column => []} if user_value.nil?
+        {column => user_value}
       end
 
       def inspect
@@ -67,11 +77,13 @@ module Rokku
     #   user.project_ids.include?(record.project_id)
     Within = Data.define(:column) do
       def matches?(user:, record:)
-        raise NotImplementedError, "YOUR TURN: Conditions::Within##matches?"
+        user_list_values = Conditions.read_list(user, list_name)
+        user_list_values.include?(Conditions.read(record, column, "record"))
       end
 
       def filter(user:)
-        raise NotImplementedError, "YOUR TURN: Conditions::Within##filter"
+        user_list_values = Conditions.read_list(user, list_name)
+        {column => user_list_values}
       end
 
       # :project_id -> :project_ids
@@ -88,11 +100,12 @@ module Rokku
     #   %w[open].include?(record.status)
     State = Data.define(:column, :values) do
       def matches?(user:, record:)
-        raise NotImplementedError, "YOUR TURN: Conditions::State##matches?"
+        record_value = Conditions.read(record, column, "record")
+        values.include?(record_value)
       end
 
       def filter(user:)
-        raise NotImplementedError, "YOUR TURN: Conditions::State##filter"
+        {column => values}
       end
 
       def inspect

@@ -22,12 +22,21 @@ module Rokku
   # `allow :index, roles: %w[admin]` inside `class WorkOrdersPolicy` calls
   # WorkOrdersPolicy.allow(:index, roles: ["admin"]), the class method below.
   class Policy
+    # owner, same, within and state (lib/rokku/rule_types.rb), so they can be
+    # written after if: in a policy's class body.
+    extend RuleTypes
+
     # Adds one Rule per action to rule_list:
     #   allow :index, :show, roles: %w[admin]
     #   # rule_list -> [Rule(action: :index, roles: ["admin"]),
     #   #               Rule(action: :show,  roles: ["admin"])]
     # A missing roles: is Ruby's own ArgumentError (the keyword has no default).
-    def self.allow(*actions, roles:)
+    #
+    # if: is optional: one rule type, or a list of them (all must hold).
+    #   allow :update, roles: %w[technician], if: owner(:technician_id)
+    # It arrives in options because `if` is a Ruby keyword and can't be a
+    # plain parameter name.
+    def self.allow(*actions, roles:, **options)
       # Why: rules freeze on first use. A late allow line (a stray call in an
       # action, a file that reopens the class) would change who may do what
       # while requests are being checked. Without this guard Ruby would raise a
@@ -55,10 +64,31 @@ module Rokku
         raise Rokku::Error, "#{name}: roles is a list of role names, e.g. roles: %w[admin dispatcher]. Got #{roles.inspect}."
       end
 
+      # Why: a typo such as iff: or roels: would otherwise be ignored silently.
+      unknown_options = options.keys - [:if]
+      unless unknown_options.empty?
+        raise Rokku::Error, "#{name}: allow takes roles: and if:. Got #{unknown_options.inspect}."
+      end
+
+      # Why: one rule type or a list; a single one becomes a list of one, so
+      # the rest of Rokku only ever deals with lists.
+      conditions = options.fetch(:if, [])
+      conditions = [conditions] unless conditions.is_a?(Array)
+
+      # Why: anything else after if: (a lambda, a symbol) could not be checked
+      # against a record or turned into a list filter.
+      invalid_conditions = conditions.reject { |condition| Conditions.condition?(condition) }
+      unless invalid_conditions.empty?
+        raise Rokku::Error, "#{name}: if: takes owner(:column), same(:column), within(:column_id) or state(:column, [...]). Got #{invalid_conditions.inspect}."
+      end
+
       # Why dup.freeze: each rule gets its own read-only copy, so freezing it
       # can't freeze an array the policy author still uses (e.g. a shared
-      # OFFICE_ROLES constant), and nothing can add a role to a rule later.
-      actions.each { |action| rule_list << Rule.new(action: action, roles: roles.dup.freeze) }
+      # OFFICE_ROLES constant), and nothing can add a role or a condition to
+      # a rule later.
+      actions.each do |action|
+        rule_list << Rule.new(action: action, roles: roles.dup.freeze, conditions: conditions.dup.freeze)
+      end
     end
 
     # The policy's rules. Reading them freezes the list, so nothing can add a
