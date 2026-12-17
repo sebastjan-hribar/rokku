@@ -88,4 +88,39 @@ Rokku 3, phases 1 to 4 and 7: Hanami 3 compatibility, convention over configurat
 
 ## [2.0.0]
 
-- Hanami 2.x support.
+### Changed
+
+- **Breaking:** supports Hanami ~> 2.0 applications only. For Hanami 1.3, use Rokku 0.7.0.
+- **Breaking:** application policies are created in `app/policies`, slice policies in `slices/<slice>/policies`.
+- **Breaking:** Rokku must be included in the base action explicitly: `include Hanami::Rokku`.
+- **Breaking:** Rokku no longer relies on an instance variable such as `@user`; the user is passed to the method as an argument.
+
+## [0.7.0]
+
+### Changed
+
+- Policies are scoped under the application module, so two applications can each have a `Dashboard` policy.
+- README update.
+
+## [0.6.0]
+
+### Added
+
+- `commands.rb` behind `bin/rokku`.
+
+### Changed
+
+- Roles may be a string or an array.
+- Tests refactored; small style changes.
+
+## [0.5.1]
+
+### Changed
+
+- README update; tests refactored.
+
+## [0.5.0]
+
+### Added
+
+- Rokku moved out of Tachiban into its own gem.

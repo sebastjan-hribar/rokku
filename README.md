@@ -199,40 +199,9 @@ def check_authorization; end
 ```
 
 
-### Changelog
+## Changelog
 
-#### 2.0.0
-
-**Breaking Changes:**
-- Supports Hanami ~> 2.0 applications only.
-- Application policies are now created in `app/policies`.
-- Slice policies are now created in `slices/my_slice/policies`.
-- Rokku must be explicitly included in the base action: `include Hanami::Rokku`.
-- Rokku 2.0.0 doesn't rely on instance variable like `@user` anymore. Instead, a `user` variable must be passed as an argument to a method.
-
-For Hanami 1.3 support, use Rokku 0.7.0.
-
-#### 0.7.0
-
-* Policies are now scoped under application module so it is possible to have two `Dashboard` policies for two different applications.
-* Readme update.
-
-#### 0.6.0
-
-* Change to accept a string or an array as roles.
-* Refactored tests.
-* Added `commands.rb`to `bin/rokku`.
-* Small style changes.
-
-#### 0.5.1
-
-* Readme update
-* Refactored tests
-
-#### 0.5.0
-
-* Move from Tachiban
-
+See [CHANGELOG.md](CHANGELOG.md) for every version, from 0.5.0 to Rokku 3.
 
 ## Development
 
